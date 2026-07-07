@@ -302,10 +302,16 @@ Shader "DarkRelativity/Singularity"
                     if (insideFactor > 0.01)
                     {
                         // UniverseID = 1 (Universe B, Crossed Throat)
-                        float theta_Lensed = totalPhi;
-                        float3 ray_Lensed = singularityDir * cos(theta_Lensed) + perpendicular * sin(theta_Lensed);
+                        // Use analytical inner formulas for smooth, artist-tunable distortion
+                        float normalizedTheta = theta / max(theta_H, 0.0001);
+                        float baseMapping = normalizedTheta * 3.1415926535 * _InnerRefraction;
+                        float distBase_Inner = normalizedTheta / max(1.0 - normalizedTheta, 0.0001);
+                        float infiniteRings = _InnerCurvePower * pow(distBase_Inner, _DistortionPower);
+                        infiniteRings = min(infiniteRings, _MaxRings * 6.283185307);
+                        float theta_out = baseMapping + infiniteRings;
+                        float3 ray_Wormhole = singularityDir * cos(theta_out) + perpendicular * sin(theta_out);
                         
-                        half4 skyColor = texCUBElod(_WormholeSkybox, float4(ray_Lensed, 0.0));
+                        half4 skyColor = texCUBElod(_WormholeSkybox, float4(ray_Wormhole, 0.0));
                         col_Inside = DecodeHDR(skyColor, _WormholeSkybox_HDR) * _SkyboxBrightness;
                     }
                     
