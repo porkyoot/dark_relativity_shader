@@ -30,7 +30,7 @@ Shader "DarkRelativity/Singularity (Quest)"
         _InnerCurvePower("Inner Curve Power (Analytic)", Range(1.0, 8.0)) = 3.0
         _EdgeBlendWidth("Edge Blend Width", Range(0.001, 0.2)) = 0.05
         _TimeDilationShift("Time Dilation Shift (Doppler)", Range(-5.0, 5.0)) = 0.0
-        _UniverseTransition("Universe B Transition", Range(0.0, 1.0)) = 0.0
+        _WormholeDepth("Wormhole Depth (Inside Universe B)", Range(1.0, 10.0)) = 3.0
         
         // === GEODESIC LUT ===
         [Toggle(USE_GEODESIC_LUT)] _UseGeodesicLUT("Use Geodesic LUT", Float) = 0
@@ -95,7 +95,7 @@ Shader "DarkRelativity/Singularity (Quest)"
             float _InnerRefraction;
             float _InnerCurvePower;
             float _TimeDilationShift;
-            float _UniverseTransition;
+            float _WormholeDepth;
             float _EdgeBlendWidth;
             float _OuterEdgeBlendWidth;
             float _MaxRings;
@@ -133,9 +133,23 @@ Shader "DarkRelativity/Singularity (Quest)"
                 
                 float worldRs = i.worldRs * squeezeVal;
                 
+                #if defined(_ANALYTICMETRIC_WORMHOLE)
+                bool isInsideWormhole = (distToCenter < worldRs);
+                #else
+                bool isInsideWormhole = false;
+                #endif
+                
                 float3 singularityDir = normalize(center - eyePos);
+                #if defined(_ANALYTICMETRIC_WORMHOLE)
+                if (isInsideWormhole)
+                {
+                    float3 displacement = eyePos - center;
+                    float dist = length(displacement);
+                    singularityDir = (dist > 0.0001) ? (displacement / dist) : float3(0.0, 0.0, 1.0);
+                }
+                #endif
+                
                 float cosTheta = dot(rayDir, singularityDir); 
-
                 
                 float edgeFade = 1.0;
                 if (distToCenter > meshRadius)
@@ -149,7 +163,15 @@ Shader "DarkRelativity/Singularity (Quest)"
                 
                 fixed4 finalColor = fixed4(0, 0, 0, edgeFade); 
                 
+                float r_eff = distToCenter;
                 float theta_H = i.theta_H * squeezeVal;
+                #if defined(_ANALYTICMETRIC_WORMHOLE)
+                if (isInsideWormhole)
+                {
+                    r_eff = worldRs + (worldRs - distToCenter) * _WormholeDepth;
+                    theta_H = asin(saturate(worldRs / max(r_eff, 0.0001)));
+                }
+                #endif
                 float cosTheta_H = cos(theta_H);
                 
                 float theta = acos(clamp(cosTheta, -1.0, 1.0));
@@ -186,7 +208,7 @@ Shader "DarkRelativity/Singularity (Quest)"
                     #else
                     bool useLut = (distToCenter >= worldRs);
                     #endif
-                    float r_norm = (distToCenter / max(worldRs, 0.0001) - 1.0) / max(_LUTMaxDistance - 1.0, 0.0001);
+                    float r_norm = (r_eff / max(worldRs, 0.0001) - 1.0) / max(_LUTMaxDistance - 1.0, 0.0001);
                     float u = sqrt(saturate(r_norm));
                     float v = saturate(theta / 3.1415926535);
                     
@@ -243,13 +265,11 @@ Shader "DarkRelativity/Singularity (Quest)"
                     insideFactor = 0.0;
                     #endif
                     
-                    float renderInsideFactor = insideFactor;
-                    #if defined(_ANALYTICMETRIC_WORMHOLE)
-                    renderInsideFactor = lerp(insideFactor, 1.0 - insideFactor, _UniverseTransition);
-                    #endif
+                    bool needUniverseA = isInsideWormhole ? (insideFactor > 0.01) : (insideFactor < 0.99);
+                    bool needUniverseB = isInsideWormhole ? (insideFactor < 0.99) : (insideFactor > 0.01);
                     
                     col_Outside = half3(0,0,0);
-                    if (renderInsideFactor < 0.99)
+                    if (needUniverseA)
                     {
                         // UniverseID = 0.5 (Universe A, Escaped/Bounced)
                         // R channel stores NET DEFLECTION (0 = no bending at mesh edge)
@@ -277,7 +297,7 @@ Shader "DarkRelativity/Singularity (Quest)"
                     }
                     
                     col_Inside = half3(0,0,0);
-                    if (renderInsideFactor > 0.01)
+                    if (needUniverseB)
                     {
                         // UniverseID = 1 (Universe B, Crossed Throat)
                         // Use analytical inner formulas for smooth, artist-tunable distortion
@@ -293,7 +313,12 @@ Shader "DarkRelativity/Singularity (Quest)"
                         col_Inside = DecodeHDR(skyColor, _WormholeSkybox_HDR) * _SkyboxBrightness;
                     }
                     
-                    finalColor.rgb = lerp(col_Outside, col_Inside, renderInsideFactor);
+                    half3 col_A = col_Outside;
+                    half3 col_B = col_Inside;
+                    col_Outside = isInsideWormhole ? col_B : col_A;
+                    col_Inside = isInsideWormhole ? col_A : col_B;
+                    
+                    finalColor.rgb = lerp(col_Outside, col_Inside, insideFactor);
                     
                     // Unified Time Dilation Doppler Shift for Wormholes
                     #if defined(_ANALYTICMETRIC_WORMHOLE)
@@ -387,8 +412,11 @@ Shader "DarkRelativity/Singularity (Quest)"
                     col_Outside = CheckOtherSingularity(col_Outside, eyePos, ray_Lensed, _OtherSingularityPos, _OtherSingularityRadius, _OtherSingularityType, _WormholeSkybox, _WormholeSkybox_HDR, _SkyboxBrightness);
                     
                     insideFactor = 1.0 - smoothstep(theta_H - _EdgeBlendWidth, theta_H + _EdgeBlendWidth, theta);
-                    float renderInsideFactor = lerp(insideFactor, 1.0 - insideFactor, _UniverseTransition);
-                    finalColor.rgb = lerp(col_Outside, col_Inside, renderInsideFactor);
+                    half3 col_A = col_Outside;
+                    half3 col_B = col_Inside;
+                    col_Outside = isInsideWormhole ? col_B : col_A;
+                    col_Inside = isInsideWormhole ? col_A : col_B;
+                    finalColor.rgb = lerp(col_Outside, col_Inside, insideFactor);
                     
                     // Unified Time Dilation Doppler Shift
                     // The shift is localized to the event horizon (theta == theta_H) and decays away from it.

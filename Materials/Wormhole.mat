@@ -77,6 +77,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _AnalyticMetric: 1
+    - _AutoTransition: 0
     - _BakerMaxDistance: 10
     - _BakerMaxSteps: 10000
     - _BakerResolution: 1024

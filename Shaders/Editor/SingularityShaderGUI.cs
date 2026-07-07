@@ -39,7 +39,7 @@ namespace DarkRelativity
             MaterialProperty innerCurvePower = FindProperty("_InnerCurvePower", properties);
             MaterialProperty edgeBlendWidth = FindProperty("_EdgeBlendWidth", properties);
             MaterialProperty timeDilationShift = FindProperty("_TimeDilationShift", properties);
-            MaterialProperty universeTransition = FindProperty("_UniverseTransition", properties);
+            MaterialProperty wormholeDepth = FindProperty("_WormholeDepth", properties);
             
             MaterialProperty useGeodesicLUT = FindProperty("_UseGeodesicLUT", properties);
             MaterialProperty geodesicLUT = FindProperty("_GeodesicLUT", properties);
@@ -155,7 +155,7 @@ namespace DarkRelativity
                 materialEditor.ShaderProperty(innerCurvePower, "Inner Curve Power (Analytic)");
                 materialEditor.ShaderProperty(edgeBlendWidth, "Edge Blend Width");
                 materialEditor.ShaderProperty(timeDilationShift, "Time Dilation Shift (Doppler)");
-                materialEditor.ShaderProperty(universeTransition, "Universe B Transition");
+                materialEditor.ShaderProperty(wormholeDepth, "Wormhole Depth");
             }
 
             // 5. Environment Fallbacks
