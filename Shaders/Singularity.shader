@@ -30,6 +30,7 @@ Shader "DarkRelativity/Singularity"
         _InnerCurvePower("Inner Curve Power (Analytic)", Range(1.0, 8.0)) = 3.0
         _EdgeBlendWidth("Edge Blend Width", Range(0.001, 0.2)) = 0.05
         _TimeDilationShift("Time Dilation Shift (Doppler)", Range(-5.0, 5.0)) = 0.0
+        _UniverseTransition("Universe B Transition", Range(0.0, 1.0)) = 0.0
         
         // === GEODESIC LUT ===
         [Toggle(USE_GEODESIC_LUT)] _UseGeodesicLUT("Use Geodesic LUT", Float) = 0
@@ -101,6 +102,7 @@ Shader "DarkRelativity/Singularity"
             float _InnerRefraction;
             float _InnerCurvePower;
             float _TimeDilationShift;
+            float _UniverseTransition;
             float _EdgeBlendWidth;
             float _OuterEdgeBlendWidth;
             float _MaxRings;
@@ -251,8 +253,13 @@ Shader "DarkRelativity/Singularity"
                     insideFactor = 0.0;
                     #endif
                     
+                    float renderInsideFactor = insideFactor;
+                    #if defined(_ANALYTICMETRIC_WORMHOLE)
+                    renderInsideFactor = lerp(insideFactor, 1.0 - insideFactor, _UniverseTransition);
+                    #endif
+                    
                     col_Outside = half3(0,0,0);
-                    if (insideFactor < 0.99)
+                    if (renderInsideFactor < 0.99)
                     {
                         // UniverseID = 0.5 (Universe A, Escaped/Bounced)
                         // R channel stores NET DEFLECTION (0 = no bending at mesh edge)
@@ -299,7 +306,7 @@ Shader "DarkRelativity/Singularity"
                     }
                     
                     col_Inside = half3(0,0,0);
-                    if (insideFactor > 0.01)
+                    if (renderInsideFactor > 0.01)
                     {
                         // UniverseID = 1 (Universe B, Crossed Throat)
                         // Use analytical inner formulas for smooth, artist-tunable distortion
@@ -315,11 +322,11 @@ Shader "DarkRelativity/Singularity"
                         col_Inside = DecodeHDR(skyColor, _WormholeSkybox_HDR) * _SkyboxBrightness;
                     }
                     
-                    finalColor.rgb = lerp(col_Outside, col_Inside, insideFactor);
+                    finalColor.rgb = lerp(col_Outside, col_Inside, renderInsideFactor);
                     
                     // Unified Time Dilation Doppler Shift for Wormholes
                     #if defined(_ANALYTICMETRIC_WORMHOLE)
-                        float falloff = (universeId >= 0.75) ? ((1.0 - universeId) / 0.25) : ((universeId - 0.5) / 0.25);
+                        float falloff = (theta <= theta_H) ? (theta / max(theta_H, 0.0001)) : (theta_H / max(theta, 0.0001));
                         float dilationFalloff = pow(saturate(falloff), 4.0);
                         float dopplerFactor = exp(_TimeDilationShift * dilationFalloff);
                         finalColor.rgb = ApplyBackgroundDoppler(finalColor.rgb, dopplerFactor);
@@ -452,7 +459,8 @@ Shader "DarkRelativity/Singularity"
                     col_Outside = CheckOtherSingularity(col_Outside, eyePos, ray_Lensed, _OtherSingularityPos, _OtherSingularityRadius, _OtherSingularityType, _WormholeSkybox, _WormholeSkybox_HDR, _SkyboxBrightness);
                     
                     insideFactor = 1.0 - smoothstep(theta_H - _EdgeBlendWidth, theta_H + _EdgeBlendWidth, theta);
-                    finalColor.rgb = lerp(col_Outside, col_Inside, insideFactor);
+                    float renderInsideFactor = lerp(insideFactor, 1.0 - insideFactor, _UniverseTransition);
+                    finalColor.rgb = lerp(col_Outside, col_Inside, renderInsideFactor);
                     
                     // Unified Time Dilation Doppler Shift
                     // The shift is localized to the event horizon (theta == theta_H) and decays away from it.

@@ -119,8 +119,9 @@ Material:
     - _SpeedOfLight: 100
     - _SrcBlend: 1
     - _ThroatRadius: 0.171
-    - _TimeDilationShift: 1
+    - _TimeDilationShift: 5
     - _UVSec: 0
+    - _UniverseTransition: 0
     - _UseGeodesicLUT: 1
     - _UseManualProbe: 0
     - _ZWrite: 1
