@@ -145,11 +145,10 @@ Shader "DarkRelativity/AccretionDisk"
                 float finalAlpha = baseAlpha;
 
             #if defined(_DISKPASS_BACKGROUNDONLY)
-                // Extend background pass under the lateral wing seam, and expand to full 360 deg inside the cavity
-                // so Singularity.shader's GrabPass gravitationally lenses the entire disk inside the escape window
+                // Extend background pass under the lateral wing seam; fade out inside the cavity (< 2.5 Rs)
+                // where SingularityPass renders the full 360-degree analytic lensed accretion disk seamlessly
                 float backWingBoost = smoothstep(-0.42, 0.05, signedDepth) * wingMask;
-                float insideCavityFull = 1.0 - outsideCavityMask;
-                finalAlpha = baseAlpha * max(max(backWeight, backWingBoost), insideCavityFull);
+                finalAlpha = baseAlpha * max(backWeight, backWingBoost) * outsideCavityMask;
             #elif defined(_DISKPASS_FOREGROUNDONLY)
                 // Exact Porter-Duff Over complement outside the lensing sphere so Back + Front composite as a single seamless plane;
                 // fade out inside the cavity (< 2.5 Rs) so the unlensed foreground pass never cuts across the interior shadow

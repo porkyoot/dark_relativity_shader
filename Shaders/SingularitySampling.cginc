@@ -12,8 +12,11 @@ half4 _WormholeSkybox_HDR;
 samplerCUBE _ManualEnvironmentMap;
 half4 _ManualEnvironmentMap_HDR;
 sampler2D _GeodesicLUT;
+sampler2D _AccretionDiskTex;
 
 float _LUTMaxDistance;
+float _DiskOuterRadius;
+float _DiskRotationSpeed;
 float4 _OtherSingularityPos;
 float _OtherSingularityRadius;
 float _OtherSingularityType;
@@ -169,6 +172,47 @@ inline float LookupLutAngle(float rOverRadius, float angleRad)
     float a11 = DecodeLut16(tex2Dlod(_GeodesicLUT, float4(uv11, 0.0, 0.0)));
 
     return lerp(lerp(a00, a10, fracUV.x), lerp(a01, a11, fracUV.x), fracUV.y);
+}
+
+inline half3 CompositeInteriorAccretionDisk(half3 bgCol, float3 eyePos, float3 lensedRay, float weight)
+{
+    if (weight <= 0.001 || _DiskOuterRadius <= 0.01)
+    {
+        return bgCol;
+    }
+
+    float3 eyeObj = mul(unity_WorldToObject, float4(eyePos, 1.0)).xyz;
+    float3 dirObj = normalize(mul((float3x3)unity_WorldToObject, lensedRay));
+    float diskOuter = max(_DiskOuterRadius, 0.25);
+
+    // Intersect lensed ray with flared equatorial accretion disk (y = 0) in BlackHole local space
+    float horizLen = max(length(dirObj.xz), 1e-4);
+    float tMidCyl = clamp(0.45 * diskOuter / horizLen, 0.08, 4.0);
+    float tHit = (eyeObj.y * dirObj.y < -1e-6) ? clamp(-eyeObj.y / dirObj.y, 0.05, 4.0) : tMidCyl;
+
+    float3 pHit = eyeObj + dirObj * tHit;
+    float rHit = length(pHit.xz);
+    if (rHit > diskOuter)
+    {
+        return bgCol;
+    }
+
+    float hSlab = 0.018 + 0.038 * saturate(rHit / diskOuter);
+    float slabMask = exp(-(pHit.y * pHit.y) / max(hSlab * hSlab, 1e-5));
+    if (slabMask <= 0.002)
+    {
+        return bgCol;
+    }
+
+    float2 centered = -pHit.xz / (2.0 * diskOuter);
+    float rigidAngle = frac(_Time.y * _DiskRotationSpeed * 0.02) * DR_TWO_PI;
+    float sA = sin(rigidAngle);
+    float cA = cos(rigidAngle);
+    float2 sampleUV = float2(centered.x * cA + centered.y * sA, -centered.x * sA + centered.y * cA) + 0.5;
+
+    half4 diskTex = tex2Dlod(_AccretionDiskTex, float4(sampleUV, 0.0, 0.0));
+    half alpha = saturate(diskTex.a * (half)(slabMask * weight));
+    return lerp(bgCol, diskTex.rgb * (half)1.15, alpha);
 }
 
 #endif // SINGULARITY_SAMPLING_INCLUDED

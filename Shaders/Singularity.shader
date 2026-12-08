@@ -21,6 +21,9 @@ Shader "DarkRelativity/Singularity"
         _FringeWidth("Photon Ring Corona Width", Range(0.0, 0.5)) = 0.10
         _FringeStrength("Photon Ring Corona Glow", Range(0.0, 10.0)) = 2.5
         _HorizonLensingLimit("Analytic Horizon Tightness", Range(0.5, 0.99)) = 0.85
+        [NoScaleOffset] _AccretionDiskTex("Interior Accretion Disk Texture", 2D) = "black" {}
+        _DiskOuterRadius("Interior Disk Radius (Local)", Range(0.0, 3.0)) = 1.05
+        _DiskRotationSpeed("Interior Disk CCW Speed", Range(-3.0, 3.0)) = 0.25
 
         // Wormhole Specific
         [NoScaleOffset] _WormholeSkybox("Destination Skybox (Universe B)", Cube) = "_Skybox" {}

@@ -129,58 +129,62 @@ inline float ComputeBlackHoleHorizonCos(float distToCenter, float effRs)
     return -(1.0 - t) * (1.0 + 0.7320508 * t);
 }
 
-// Continuous angular outer limit of the lensing field (no pop when crossing r = safeMeshRadius)
-inline float ComputeContinuousFieldLimit(float distToCenter, float safeMeshRadius, float coreRadius)
+// Smooth C2 interior blend factor: 0.0 at/outside the sphere surface (r >= safeMeshRadius),
+// rising smoothly to 1.0 in the strong-field interior (r <= 2.2 * coreRadius) so falling inward
+// while looking outward never hits a sudden distortion jump.
+inline float ComputeInteriorLensingBlend(float distToCenter, float safeMeshRadius, float coreRadius)
 {
     if (distToCenter >= safeMeshRadius)
     {
-        return asin(saturate(safeMeshRadius / max(distToCenter, 1e-4)));
+        return 0.0;
     }
 
-    float span = max(safeMeshRadius - coreRadius * 2.4, 1e-4);
-    float insideT = saturate((distToCenter - coreRadius * 2.4) / span);
-    return lerp(DR_PI, DR_HALF_PI, insideT * insideT);
+    float span = max(safeMeshRadius - coreRadius * 2.2, 1e-4);
+    float s = saturate((safeMeshRadius - distToCenter) / span);
+    return s * s * s * (s * (s * 6.0 - 15.0) + 10.0);
 }
 
-// C3-smooth gradual radial falloff from strong-field core out to 90% of the sphere radius:
-// h(t) = (1 - t)^4 * (1 + 4t) preserves 100% GR at the photon ring (h(0)=1, h'(0)=0) while decaying
-// organically like a gravitational potential to <0.5% before the outer alpha rim begins (zero ghosting).
-inline float ComputeGradualLensingDamping(float theta, float thetaCore, float thetaLimit)
+inline float ComputeSurfaceFieldLimit(float distToCenter, float safeMeshRadius)
 {
-    if (thetaLimit >= DR_PI - 1e-3)
-    {
-        return 1.0;
-    }
+    return (distToCenter >= safeMeshRadius)
+        ? asin(saturate(safeMeshRadius / max(distToCenter, 1e-4)))
+        : DR_HALF_PI;
+}
 
+// C3-smooth gradual radial falloff from strong-field core out to the sphere surface,
+// smoothly blending to 1.0 as the observer falls inward toward the photon sphere / throat.
+inline float ComputeGradualLensingDamping(float theta, float thetaCore, float distToCenter, float safeMeshRadius, float coreRadius)
+{
+    float thetaLimit = ComputeSurfaceFieldLimit(distToCenter, safeMeshRadius);
     float u = saturate((theta - thetaCore) / max(thetaLimit - thetaCore, 1e-4));
     float cutoff = clamp(1.04 - _OuterEdgeBlendWidth * 0.40, 0.72, 0.96);
     float t = saturate(u / cutoff);
     float omT = 1.0 - t;
     float omT2 = omT * omT;
-    return (omT2 * omT2) * (1.0 + 4.0 * t);
+    float surfaceDamp = (omT2 * omT2) * (1.0 + 4.0 * t);
+
+    float interiorBlend = ComputeInteriorLensingBlend(distToCenter, safeMeshRadius, coreRadius);
+    return lerp(surfaceDamp, 1.0, interiorBlend);
 }
 
-inline float ComputeOuterMeshEdgeFade(float theta, float thetaCore, float thetaLimit, bool hasGrabPass)
+inline float ComputeOuterMeshEdgeFade(float theta, float thetaCore, float distToCenter, float safeMeshRadius, float coreRadius, bool hasGrabPass)
 {
-    if (thetaLimit >= DR_PI - 1e-3)
-    {
-        return 1.0;
-    }
-
+    float interiorBlend = ComputeInteriorLensingBlend(distToCenter, safeMeshRadius, coreRadius);
     if (!hasGrabPass)
     {
-        // Without GrabPass (Quest), fade cubemap gradually across the outer field so background & disk blend cleanly
         if (theta <= thetaCore * 1.05)
         {
             return 1.0;
         }
-        return saturate(ComputeGradualLensingDamping(theta, thetaCore, thetaLimit) * 1.15);
+        float damp = ComputeGradualLensingDamping(theta, thetaCore, distToCenter, safeMeshRadius, coreRadius);
+        return saturate(damp * 1.15);
     }
 
-    // With GrabPass (PC), deflection is already <0.1% for u >= 0.88; dissolve only the undeflected outer 12% rim
+    float thetaLimit = ComputeSurfaceFieldLimit(distToCenter, safeMeshRadius);
     float u = saturate((theta - thetaCore) / max(thetaLimit - thetaCore, 1e-4));
     float s = saturate((1.0 - u) / 0.14);
-    return s * s * (3.0 - 2.0 * s);
+    float surfaceFade = s * s * (3.0 - 2.0 * s);
+    return lerp(surfaceFade, 1.0, interiorBlend);
 }
 
 // Smooth super-elliptical vignette for GrabPass -> ReflectionProbe transition, scaled by actual ray deflection

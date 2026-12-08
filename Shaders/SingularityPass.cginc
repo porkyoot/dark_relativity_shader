@@ -25,9 +25,8 @@ inline half4 ShadeBlackHole(
     float cosThetaH = ComputeBlackHoleHorizonCos(distToCenter, effRs);
     float thetaH = acos(clamp(cosThetaH, -1.0, 1.0));
 
-    float thetaLimit = ComputeContinuousFieldLimit(distToCenter, safeMeshRadius, effRs);
     bool hasGrab = (SINGULARITY_HAS_GRABPASS != 0);
-    float edgeFade = ComputeOuterMeshEdgeFade(theta, thetaH, thetaLimit, hasGrab);
+    float edgeFade = ComputeOuterMeshEdgeFade(theta, thetaH, distToCenter, safeMeshRadius, effRs, hasGrab);
     if (edgeFade <= 0.0005)
     {
         return half4(0.0, 0.0, 0.0, 0.0);
@@ -38,7 +37,7 @@ inline half4 ShadeBlackHole(
         return half4(0.0, 0.0, 0.0, (half)edgeFade);
     }
 
-    float meshDamp = ComputeGradualLensingDamping(theta, thetaH, thetaLimit);
+    float meshDamp = ComputeGradualLensingDamping(theta, thetaH, distToCenter, safeMeshRadius, effRs);
     float deflection = 0.0;
 
 #ifdef USE_GEODESIC_LUT
@@ -59,14 +58,18 @@ inline half4 ShadeBlackHole(
     float thetaLensed = theta - deflection;
     float3 rayLensed = inDir * cos(thetaLensed) + perp * sin(thetaLensed);
 
+    float grabFade = saturate((distToCenter - effRs * 1.45) / max(effRs * 0.75, 1e-4));
     LensingSampleInput sampleCtx;
     sampleCtx.eyePos = eyePos;
     sampleCtx.rayDir = rayDir;
     sampleCtx.lensedRay = rayLensed;
     sampleCtx.distToCenter = distToCenter;
     sampleCtx.meshRadius = meshRadius;
-    sampleCtx.grabFade = 1.0;
+    sampleCtx.grabFade = grabFade;
     half3 col = SampleUniverseA(sampleCtx);
+
+    float interiorDiskWeight = 1.0 - smoothstep(effRs * 1.45, effRs * 2.55, distToCenter);
+    col = CompositeInteriorAccretionDisk(col, eyePos, rayLensed, interiorDiskWeight);
 
     float rawDoppler = ComputeBlackHoleRingDoppler(theta, thetaH, perp, inDir, distToCenter, effRs);
     float doppler = lerp(1.0, rawDoppler, meshDamp);
@@ -114,15 +117,14 @@ inline half4 ShadeWormhole(
     float3 perp = (perpLen > 1e-5) ? (perpVec / perpLen) : float3(1.0, 0.0, 0.0);
 
     float psiH = asin(saturate(throatRadius / max(rEff, 1e-4)));
-    float thetaLimit = ComputeContinuousFieldLimit(distToCenter, safeMeshRadius, throatRadius);
     bool hasGrab = (SINGULARITY_HAS_GRABPASS != 0);
-    float edgeFade = ComputeOuterMeshEdgeFade(thetaFromCenter, psiH, thetaLimit, hasGrab);
+    float edgeFade = ComputeOuterMeshEdgeFade(thetaFromCenter, psiH, distToCenter, safeMeshRadius, throatRadius, hasGrab);
     if (edgeFade <= 0.0005)
     {
         return half4(0.0, 0.0, 0.0, 0.0);
     }
 
-    float meshDamp = ComputeGradualLensingDamping(thetaFromCenter, psiH, thetaLimit);
+    float meshDamp = ComputeGradualLensingDamping(thetaFromCenter, psiH, distToCenter, safeMeshRadius, throatRadius);
 
     // Smoothly converge _InnerRefraction -> 1.0 at the throat (rEff -> b0) so crossing r = b0 is 100% seamless
     float throatDist01 = saturate((rEff - throatRadius) / max(throatRadius * 1.25, 1e-4));
