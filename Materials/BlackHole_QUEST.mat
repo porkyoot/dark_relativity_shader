@@ -125,7 +125,7 @@ Material:
     - _OtherPlayersDotSize: 1
     - _OtherSingularityRadius: 0
     - _OtherSingularityType: 0
-    - _OuterEdgeBlendWidth: 0.20
+    - _OuterEdgeBlendWidth: 0.34
     - _Parallax: 0.02
     - _PlayerDotSize: 1
     - _RealRadius: 0.091

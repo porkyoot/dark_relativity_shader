@@ -2,22 +2,21 @@ Shader "DarkRelativity/AccretionDisk"
 {
     Properties
     {
-        [Header(Accretion Disk Texture and Glow)]
-        [NoScaleOffset] _MainTex("Disk Plasma Texture (RGBA)", 2D) = "white" {}
-        [HDR] _Color("Plasma Tint", Color) = (1.0, 0.92, 0.80, 1.0)
-        _Emission("Emission Brightness", Range(0.1, 8.0)) = 1.65
+        [Header(Planar Disk Texture and Glow)]
+        [NoScaleOffset] _MainTex("Accretion Disk Texture (RGBA)", 2D) = "white" {}
+        [HDR] _Color("Plasma Tint", Color) = (1.0, 1.0, 1.0, 1.0)
+        _Emission("Emission Brightness", Range(0.1, 6.0)) = 1.10
 
-        [Header(Relativistic Orbital Physics)]
-        _RotationSpeed("Keplerian Swirl Speed", Range(-3.0, 3.0)) = 0.45
-        _VelocityScale("Orbital Speed at ISCO (% of c)", Range(0.0, 0.90)) = 0.55
-        _RedshiftFactor("Doppler Color & Beaming Strength", Range(0.0, 1.5)) = 0.85
+        [Header(Rigid Rotation and Relativistic Beaming)]
+        _RotationSpeed("Disk Rotation Speed", Range(-3.0, 3.0)) = 0.25
+        _VelocityScale("Orbital Velocity (% of c)", Range(0.0, 0.85)) = 0.45
+        _RedshiftFactor("Doppler Beaming Strength", Range(0.0, 1.5)) = 0.35
 
-        [Header(Geometry and Horizon Split)]
+        [Header(Planar Mask and Lensing Split)]
         [KeywordEnum(Full, BackgroundOnly, ForegroundOnly)] _DiskPass("Lensing Pass Split", Float) = 0
-        _InnerRadius("Inner ISCO Radius (UV)", Range(0.03, 0.50)) = 0.045
-        _TexInnerStart("Texture Hole Radius (UV)", Range(0.0, 0.40)) = 0.255
-        _FadeWidth("Edge Softness", Range(0.01, 0.35)) = 0.025
-        _SeamBlend("Foreground / Background Seam Softness", Range(0.005, 0.25)) = 0.08
+        _InnerRadius("Inner Hole Cutoff (UV)", Range(0.0, 0.45)) = 0.16
+        _FadeWidth("Edge Feather Width", Range(0.005, 0.25)) = 0.03
+        _SeamBlend("Foreground / Background Seam Width", Range(0.005, 0.20)) = 0.035
     }
 
     SubShader
@@ -53,7 +52,6 @@ Shader "DarkRelativity/AccretionDisk"
             float _VelocityScale;
             float _RedshiftFactor;
             float _InnerRadius;
-            float _TexInnerStart;
             float _FadeWidth;
             float _SeamBlend;
 
@@ -92,72 +90,92 @@ Shader "DarkRelativity/AccretionDisk"
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
 
-                float2 centered = (i.uv - 0.5) * 2.0;
-                float r = length(centered);
-                if (r > 1.0 || r < _InnerRadius * 0.65)
+                float2 centered = i.uv - 0.5;
+                float r = length(centered) * 2.0;
+                if (r > 1.0 || r < _InnerRadius * 0.80)
                 {
                     discard;
                 }
 
-                float innerMask = smoothstep(_InnerRadius - _FadeWidth * 0.35, _InnerRadius + _FadeWidth, r);
-                float outerMask = 1.0 - smoothstep(1.0 - _FadeWidth * 2.5, 1.0, r);
+                float innerMask = (_InnerRadius > 0.001)
+                    ? smoothstep(_InnerRadius - _FadeWidth * 0.5, _InnerRadius + _FadeWidth, r)
+                    : 1.0;
+                float outerMask = 1.0 - smoothstep(1.0 - _FadeWidth, 1.0, r);
                 float radialMask = innerMask * outerMask;
+
+                // Direct 1:1 planar UV mapping with rigid, precision-safe rotation (zero differential winding rings)
+                float rigidAngle = frac(_Time.y * _RotationSpeed * 0.02) * DR_TWO_PI;
+                float sA = sin(rigidAngle);
+                float cA = cos(rigidAngle);
+                float2 sampleUV = float2(
+                    centered.x * cA - centered.y * sA,
+                    centered.x * sA + centered.y * cA
+                ) + 0.5;
+
+                half4 texCol = tex2D(_MainTex, sampleUV);
+                float baseAlpha = saturate((float)texCol.a * radialMask * (float)_Color.a);
+                if (baseAlpha <= 0.001)
+                {
+                    discard;
+                }
 
                 float3 center = GetCenterWorld();
                 float3 eyePos = GetEyePos();
                 float3 centerToFrag = i.worldPos - center;
                 float3 viewToCenter = normalize(center - eyePos);
 
-                // Azimuthal cosine along line of sight: < 0 is foreground (in front of shadow), > 0 is background (lensed by GrabPass)
+                // Azimuthal cosine along line of sight: < 0 is foreground (Queue 3020, in front of BH), > 0 is background (Queue 3000, lensed behind BH)
                 float fragDist = max(length(centerToFrag), 1e-4);
                 float signedDepth = dot(centerToFrag / fragDist, viewToCenter);
-                float passMask = 1.0;
+                float depthWorld = dot(centerToFrag, viewToCenter);
+                float lateralDist = length(centerToFrag - viewToCenter * depthWorld);
+
+                // Parent BlackHole sphere radius is ~0.476x the plane outer radius (scale 0.21 * 5 = 1.05 vs sphere 0.50);
+                // bridge the lateral wings inside the lensing field smoothly while keeping front/back strictly split across the shadow
+                float planeOuterWorld = max(GetMeshRadius() * (5.0 / 0.5), 1e-3);
+                float bhSphereRadius = planeOuterWorld * 0.48;
+                float inLensingField = 1.0 - smoothstep(bhSphereRadius * 0.72, bhSphereRadius * 1.02, fragDist);
+                float wingMask = smoothstep(bhSphereRadius * 0.38, bhSphereRadius * 0.62, lateralDist) * inLensingField;
+
+                float seamWidth = lerp(_SeamBlend, 0.26, wingMask);
+                float backWeight = smoothstep(-seamWidth, seamWidth, signedDepth);
+                float finalAlpha = baseAlpha;
 
             #if defined(_DISKPASS_BACKGROUNDONLY)
-                passMask = smoothstep(-_SeamBlend, _SeamBlend, signedDepth);
+                // Extend background pass slightly under the lateral wing seam inside the lensing sphere so lensed rays never hit an empty gap
+                float backWingBoost = smoothstep(-0.42, 0.05, signedDepth) * wingMask;
+                finalAlpha = baseAlpha * max(backWeight, backWingBoost);
             #elif defined(_DISKPASS_FOREGROUNDONLY)
-                passMask = 1.0 - smoothstep(-_SeamBlend, _SeamBlend, signedDepth);
+                // Exact Porter-Duff Over complement outside the lensing sphere so Back + Front composite as a single seamless plane
+                float backAlpha = baseAlpha * backWeight;
+                float complementAlpha = (baseAlpha * (1.0 - backWeight)) / max(1.0 - backAlpha, 1e-4);
+                finalAlpha = complementAlpha;
             #endif
 
-                if (passMask * radialMask <= 0.001)
+                if (finalAlpha <= 0.001)
                 {
                     discard;
                 }
 
-                // Differential Keplerian orbital rotation and radial remap from physical ISCO to texture hole
-                float keplerFactor = pow(max(_InnerRadius / max(r, 0.04), 0.05), 0.55);
-                float swirlAngle = _Time.y * _RotationSpeed * (0.65 + 0.65 * keplerFactor);
-                float sA = sin(swirlAngle);
-                float cA = cos(swirlAngle);
-                float texR = lerp(_TexInnerStart, 1.0, saturate((r - _InnerRadius) / max(1.0 - _InnerRadius, 1e-3)));
-                float2 unitDir = (r > 1e-5) ? (centered / r) : float2(1.0, 0.0);
-                float2 rotDir = float2(unitDir.x * cA - unitDir.y * sA, unitDir.x * sA + unitDir.y * cA);
-                float2 sampleUV = (rotDir * texR) * 0.5 + 0.5;
-
-                half4 texCol = tex2D(_MainTex, sampleUV);
-                half alpha = saturate(texCol.a * (half)(radialMask * passMask) * _Color.a);
-
                 // Local orbital velocity tangent vector in world space around disk normal (local Y)
                 float3 diskNormal = GetSpinAxisWorld();
-                float3 radialDir = normalize(centerToFrag + float3(1e-5, 0.0, 0.0));
+                float3 radialDir = centerToFrag / fragDist;
                 float spinSign = (_RotationSpeed >= 0.0) ? 1.0 : -1.0;
-                float3 tangentVelDir = normalize(cross(diskNormal, radialDir)) * spinSign;
+                float3 tangentVelDir = normalize(cross(diskNormal, radialDir) + float3(1e-5, 0.0, 0.0)) * spinSign;
 
                 // Relativistic Doppler factor D = 1 / (gamma * (1 - beta * cosTheta))
+                float keplerProfile = pow(saturate(0.24 / max(r, 0.18)), 0.5);
                 float3 fragToEye = normalize(eyePos - i.worldPos);
-                float beta = clamp(_VelocityScale * keplerFactor, 0.0, 0.88);
-                float invGamma = sqrt(max(1.0 - beta * beta, 0.02));
+                float beta = clamp(_VelocityScale * keplerProfile, 0.0, 0.85);
+                float invGamma = sqrt(max(1.0 - beta * beta, 0.04));
                 float cosEmit = dot(tangentVelDir, fragToEye);
-                float rawDoppler = invGamma / max(1.0 - beta * cosEmit, 0.08);
+                float rawDoppler = invGamma / max(1.0 - beta * cosEmit, 0.12);
                 float doppler = lerp(1.0, rawDoppler, saturate(_RedshiftFactor));
 
-                // Gravitational redshift near ISCO (sqrt(1 - Rs / r_orb))
-                float gravDim = lerp(1.0, sqrt(saturate(1.0 - (_InnerRadius * 0.55) / max(r, 0.1))), 0.45 * saturate(_RedshiftFactor));
+                half3 plasma = texCol.rgb * _Color.rgb * (half)_Emission;
+                plasma = ApplyRelativisticSpectrumShift(plasma, doppler, saturate(_RedshiftFactor * 0.70));
 
-                half3 plasma = texCol.rgb * _Color.rgb * (half)(_Emission * gravDim);
-                plasma = ApplyRelativisticSpectrumShift(plasma, doppler, saturate(_RedshiftFactor * 0.85));
-
-                return half4(plasma, alpha);
+                return half4(plasma, saturate((half)finalAlpha));
             }
             ENDCG
         }

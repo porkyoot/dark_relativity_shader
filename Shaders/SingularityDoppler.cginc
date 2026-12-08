@@ -113,7 +113,8 @@ inline half3 SamplePairedSingularity(
     }
 
     half4 otherSky = texCUBElod(wormholeSkybox, float4(lensedRay, 0.0));
-    return DecodeHDR(otherSky, wormholeSkyboxHDR) * (half)skyboxBrightness;
+    half3 decodedSky = DecodeHDR(otherSky, wormholeSkyboxHDR) * (half)skyboxBrightness;
+    return (dot(decodedSky, half3(1.0, 1.0, 1.0)) > 1e-4) ? decodedSky : baseColor;
 }
 
 #endif // SINGULARITY_DOPPLER_INCLUDED

@@ -105,9 +105,9 @@ Material:
     - _Metallic: 0
     - _Mode: 0
     - _OcclusionStrength: 1
-    - _OtherSingularityRadius: 42.29668
-    - _OtherSingularityType: 1
-    - _OuterEdgeBlendWidth: 0.164
+    - _OtherSingularityRadius: 0
+    - _OtherSingularityType: 0
+    - _OuterEdgeBlendWidth: 0.32
     - _Parallax: 0.02
     - _PhotonRingIntensity: 5
     - _PhotonRingWidth: 0.02

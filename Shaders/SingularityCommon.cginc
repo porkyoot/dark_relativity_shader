@@ -129,35 +129,62 @@ inline float ComputeBlackHoleHorizonCos(float distToCenter, float effRs)
     return -(1.0 - t) * (1.0 + 0.7320508 * t);
 }
 
-inline float ComputeOuterMeshEdgeFade(float distToCenter, float safeMeshRadius, float cosViewToCenter)
+// Continuous angular outer limit of the lensing field (no pop when crossing r = safeMeshRadius)
+inline float ComputeContinuousFieldLimit(float distToCenter, float safeMeshRadius, float coreRadius)
 {
-    if (distToCenter <= safeMeshRadius)
+    if (distToCenter >= safeMeshRadius)
+    {
+        return asin(saturate(safeMeshRadius / max(distToCenter, 1e-4)));
+    }
+
+    float span = max(safeMeshRadius - coreRadius * 2.4, 1e-4);
+    float insideT = saturate((distToCenter - coreRadius * 2.4) / span);
+    return lerp(DR_PI, DR_HALF_PI, insideT * insideT);
+}
+
+// C3-smooth gradual radial falloff from strong-field core out to 90% of the sphere radius:
+// h(t) = (1 - t)^4 * (1 + 4t) preserves 100% GR at the photon ring (h(0)=1, h'(0)=0) while decaying
+// organically like a gravitational potential to <0.5% before the outer alpha rim begins (zero ghosting).
+inline float ComputeGradualLensingDamping(float theta, float thetaCore, float thetaLimit)
+{
+    if (thetaLimit >= DR_PI - 1e-3)
     {
         return 1.0;
     }
 
-    float sinMesh = saturate(safeMeshRadius / max(distToCenter, 1e-4));
-    float cosMesh = sqrt(max(0.0, 1.0 - sinMesh * sinMesh));
-    float blendRange = max(_OuterEdgeBlendWidth, 0.005) * (1.0 - cosMesh);
-    float t = saturate((cosViewToCenter - cosMesh) / max(blendRange, 1e-5));
-    return t * t * (3.0 - 2.0 * t);
+    float u = saturate((theta - thetaCore) / max(thetaLimit - thetaCore, 1e-4));
+    float cutoff = clamp(1.04 - _OuterEdgeBlendWidth * 0.40, 0.72, 0.96);
+    float t = saturate(u / cutoff);
+    float omT = 1.0 - t;
+    float omT2 = omT * omT;
+    return (omT2 * omT2) * (1.0 + 4.0 * t);
 }
 
-inline float ComputeMeshDeflectionDamping(float distToCenter, float safeMeshRadius, float thetaFromCenter)
+inline float ComputeOuterMeshEdgeFade(float theta, float thetaCore, float thetaLimit, bool hasGrabPass)
 {
-    if (distToCenter <= safeMeshRadius)
+    if (thetaLimit >= DR_PI - 1e-3)
     {
         return 1.0;
     }
 
-    float sinMesh = saturate(safeMeshRadius / max(distToCenter, 1e-4));
-    float thetaMesh = asin(sinMesh);
-    float fadeBand = max(thetaMesh * max(_OuterEdgeBlendWidth * 1.8, 0.12), 1e-4);
-    float t = saturate((thetaMesh - thetaFromCenter) / fadeBand);
-    return t * t * (3.0 - 2.0 * t);
+    if (!hasGrabPass)
+    {
+        // Without GrabPass (Quest), fade cubemap gradually across the outer field so background & disk blend cleanly
+        if (theta <= thetaCore * 1.05)
+        {
+            return 1.0;
+        }
+        return saturate(ComputeGradualLensingDamping(theta, thetaCore, thetaLimit) * 1.15);
+    }
+
+    // With GrabPass (PC), deflection is already <0.1% for u >= 0.88; dissolve only the undeflected outer 12% rim
+    float u = saturate((theta - thetaCore) / max(thetaLimit - thetaCore, 1e-4));
+    float s = saturate((1.0 - u) / 0.14);
+    return s * s * (3.0 - 2.0 * s);
 }
 
-// Smooth super-elliptical vignette for GrabPass -> ReflectionProbe transition (no diagonal corner box)
+// Smooth super-elliptical vignette for GrabPass -> ReflectionProbe transition, scaled by actual ray deflection
+// so zero-deflection outer pixels always match the live on-screen background 1:1 even near screen borders
 inline float ComputeScreenGrabBlend(float2 uv, float clipW, float borderWidth)
 {
     if (clipW <= 0.0 || any(uv <= 0.0) || any(uv >= 1.0))
@@ -165,7 +192,7 @@ inline float ComputeScreenGrabBlend(float2 uv, float clipW, float borderWidth)
         return 0.0;
     }
 
-    float bw = clamp(borderWidth, 0.02, 0.48);
+    float bw = clamp(borderWidth, 0.002, 0.48);
     float2 halfSpan = float2(0.5 - bw, 0.5 - bw);
     float2 excess = max(abs(uv - 0.5) - halfSpan, 0.0) / bw;
     float radial = saturate(1.0 - length(excess));

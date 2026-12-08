@@ -123,9 +123,9 @@ Material:
     - _Mode: 0
     - _OcclusionStrength: 1
     - _OtherPlayersDotSize: 1
-    - _OtherSingularityRadius: 4.5000005
-    - _OtherSingularityType: 2
-    - _OuterEdgeBlendWidth: 0.224
+    - _OtherSingularityRadius: 0
+    - _OtherSingularityType: 0
+    - _OuterEdgeBlendWidth: 0.34
     - _Parallax: 0.02
     - _PlayerDotSize: 1
     - _RealRadius: 0.0814

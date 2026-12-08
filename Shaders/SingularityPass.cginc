@@ -15,11 +15,6 @@ inline half4 ShadeBlackHole(
     float3 inDir = -centerToEyeDir;
     float cosTheta = clamp(dot(rayDir, inDir), -1.0, 1.0);
     float theta = acos(cosTheta);
-    float edgeFade = ComputeOuterMeshEdgeFade(distToCenter, safeMeshRadius, cosTheta);
-    if (edgeFade <= 0.0005)
-    {
-        return half4(0.0, 0.0, 0.0, 0.0);
-    }
 
     float3 perpVec = rayDir - inDir * cosTheta;
     float perpLen = length(perpVec);
@@ -30,12 +25,20 @@ inline half4 ShadeBlackHole(
     float cosThetaH = ComputeBlackHoleHorizonCos(distToCenter, effRs);
     float thetaH = acos(clamp(cosThetaH, -1.0, 1.0));
 
+    float thetaLimit = ComputeContinuousFieldLimit(distToCenter, safeMeshRadius, effRs);
+    bool hasGrab = (SINGULARITY_HAS_GRABPASS != 0);
+    float edgeFade = ComputeOuterMeshEdgeFade(theta, thetaH, thetaLimit, hasGrab);
+    if (edgeFade <= 0.0005)
+    {
+        return half4(0.0, 0.0, 0.0, 0.0);
+    }
+
     if (theta <= thetaH)
     {
         return half4(0.0, 0.0, 0.0, (half)edgeFade);
     }
 
-    float meshDamp = ComputeMeshDeflectionDamping(distToCenter, safeMeshRadius, theta);
+    float meshDamp = ComputeGradualLensingDamping(theta, thetaH, thetaLimit);
     float deflection = 0.0;
 
 #ifdef USE_GEODESIC_LUT
@@ -57,10 +60,18 @@ inline half4 ShadeBlackHole(
     float3 rayLensed = inDir * cos(thetaLensed) + perp * sin(thetaLensed);
 
     float grabFade = saturate((distToCenter - effRs * 1.35) / max(effRs * 0.55, 1e-4));
-    half3 col = SampleUniverseA(eyePos, rayLensed, distToCenter, meshRadius, grabFade);
+    LensingSampleInput sampleCtx;
+    sampleCtx.eyePos = eyePos;
+    sampleCtx.rayDir = rayDir;
+    sampleCtx.lensedRay = rayLensed;
+    sampleCtx.distToCenter = distToCenter;
+    sampleCtx.meshRadius = meshRadius;
+    sampleCtx.grabFade = grabFade;
+    half3 col = SampleUniverseA(sampleCtx);
 
-    float doppler = ComputeBlackHoleRingDoppler(theta, thetaH, perp, inDir, distToCenter, effRs);
-    col = ApplyRelativisticSpectrumShift(col, doppler, _BeamingIntensity);
+    float rawDoppler = ComputeBlackHoleRingDoppler(theta, thetaH, perp, inDir, distToCenter, effRs);
+    float doppler = lerp(1.0, rawDoppler, meshDamp);
+    col = ApplyRelativisticSpectrumShift(col, doppler, _BeamingIntensity * meshDamp);
 
     if (_FringeWidth > 0.0001 && _FringeStrength > 0.001)
     {
@@ -87,12 +98,7 @@ inline half4 ShadeWormhole(
 {
     float3 inDir = -centerToEyeDir;
     float cosIn = clamp(dot(rayDir, inDir), -1.0, 1.0);
-    float edgeFade = ComputeOuterMeshEdgeFade(distToCenter, safeMeshRadius, cosIn);
-    if (edgeFade <= 0.0005)
-    {
-        return half4(0.0, 0.0, 0.0, 0.0);
-    }
-
+    float thetaFromCenter = acos(cosIn);
     bool isInsideThroat = (distToCenter < throatRadius);
     float3 portalDir = isInsideThroat ? centerToEyeDir : inDir;
 
@@ -109,8 +115,15 @@ inline half4 ShadeWormhole(
     float3 perp = (perpLen > 1e-5) ? (perpVec / perpLen) : float3(1.0, 0.0, 0.0);
 
     float psiH = asin(saturate(throatRadius / max(rEff, 1e-4)));
-    float thetaFromCenter = acos(cosIn);
-    float meshDamp = ComputeMeshDeflectionDamping(distToCenter, safeMeshRadius, thetaFromCenter);
+    float thetaLimit = ComputeContinuousFieldLimit(distToCenter, safeMeshRadius, throatRadius);
+    bool hasGrab = (SINGULARITY_HAS_GRABPASS != 0);
+    float edgeFade = ComputeOuterMeshEdgeFade(thetaFromCenter, psiH, thetaLimit, hasGrab);
+    if (edgeFade <= 0.0005)
+    {
+        return half4(0.0, 0.0, 0.0, 0.0);
+    }
+
+    float meshDamp = ComputeGradualLensingDamping(thetaFromCenter, psiH, thetaLimit);
 
     // Smoothly converge _InnerRefraction -> 1.0 at the throat (rEff -> b0) so crossing r = b0 is 100% seamless
     float throatDist01 = saturate((rEff - throatRadius) / max(throatRadius * 1.25, 1e-4));
@@ -151,16 +164,26 @@ inline half4 ShadeWormhole(
     float extGrabFade = saturate((distToCenter - throatRadius * 1.05) / max(throatRadius * 0.45, 1e-4));
     if (portalFactor < 0.999)
     {
-        colExterior = isInsideThroat
-            ? SampleUniverseB(rayExterior)
-            : SampleUniverseA(eyePos, rayExterior, distToCenter, meshRadius, extGrabFade);
+        LensingSampleInput extCtx;
+        extCtx.eyePos = eyePos;
+        extCtx.rayDir = rayDir;
+        extCtx.lensedRay = rayExterior;
+        extCtx.distToCenter = distToCenter;
+        extCtx.meshRadius = meshRadius;
+        extCtx.grabFade = extGrabFade;
+        colExterior = isInsideThroat ? SampleUniverseB(rayExterior) : SampleUniverseA(extCtx);
     }
     if (portalFactor > 0.001)
     {
         // Rays crossing from Universe B back through the throat into Universe A sample the 360-degree probe cleanly (grabFade = 0)
-        colPortal = isInsideThroat
-            ? SampleUniverseA(eyePos, rayPortal, distToCenter, meshRadius, 0.0)
-            : SampleUniverseB(rayPortal);
+        LensingSampleInput portalCtx;
+        portalCtx.eyePos = eyePos;
+        portalCtx.rayDir = rayDir;
+        portalCtx.lensedRay = rayPortal;
+        portalCtx.distToCenter = distToCenter;
+        portalCtx.meshRadius = meshRadius;
+        portalCtx.grabFade = 0.0;
+        colPortal = isInsideThroat ? SampleUniverseA(portalCtx) : SampleUniverseB(rayPortal);
     }
 
     half3 finalRgb = lerp(colExterior, colPortal, (half)portalFactor);
@@ -202,6 +225,12 @@ half4 frag(v2f i) : SV_Target
 
     float3 centerToEyeDir = (distToCenter > 1e-4) ? (centerToEye / distToCenter) : float3(0.0, 0.0, -1.0);
     float baseRs = meshRadius * saturate(_RealRadius / 0.5);
+
+    // Prevent a ReflectionProbe placed at the singularity origin (0,0,0) from baking the black interior
+    if (distToCenter < max(baseRs * 0.08, meshRadius * 0.005))
+    {
+        discard;
+    }
 
 #if defined(_ANALYTICMETRIC_WORMHOLE)
     return ShadeWormhole(eyePos, centerToEyeDir, rayDir, distToCenter, meshRadius, safeMeshRadius, baseRs);

@@ -25,40 +25,111 @@ float _TimeDilationShift;
 float _WormholeDepth;
 float _EdgeBlendWidth;
 
-inline half3 SampleEnvironmentProbe(float3 rayDir)
+inline float2 MirrorGrabUV(float2 uv)
 {
-#if !SINGULARITY_HAS_GRABPASS || defined(USE_MANUAL_PROBE)
-    half4 rawCube = texCUBElod(_ManualEnvironmentMap, float4(rayDir, 0.0));
-    return DecodeHDR(rawCube, _ManualEnvironmentMap_HDR);
+    float2 period = frac(uv * 0.5) * 2.0;
+    float2 tri = 1.0 - abs(period - 1.0);
+    return clamp(tri, 0.01, 0.99);
+}
+
+inline float ComputeCubemapValidity(half3 sampleCol, half3 avgA, half3 avgB)
+{
+    half energy = dot(sampleCol + avgA + avgB, half3(1.0, 1.0, 1.0));
+    return saturate((float)energy * 200.0);
+}
+
+inline half3 SampleEnvironmentProbe(float3 rayDir, out float probeValid)
+{
+    const float3 diagA = float3(0.57735, 0.57735, 0.57735);
+    const float3 diagB = float3(-0.57735, -0.57735, -0.57735);
+
+#if defined(USE_MANUAL_PROBE)
+    half3 col = DecodeHDR(texCUBElod(_ManualEnvironmentMap, float4(rayDir, 0.0)), _ManualEnvironmentMap_HDR);
+    half3 avgA = DecodeHDR(texCUBElod(_ManualEnvironmentMap, float4(diagA, 7.0)), _ManualEnvironmentMap_HDR);
+    half3 avgB = DecodeHDR(texCUBElod(_ManualEnvironmentMap, float4(diagB, 7.0)), _ManualEnvironmentMap_HDR);
+    probeValid = ComputeCubemapValidity(col, avgA, avgB);
+    return col;
+#elif !SINGULARITY_HAS_GRABPASS
+    half3 manCol = DecodeHDR(texCUBElod(_ManualEnvironmentMap, float4(rayDir, 0.0)), _ManualEnvironmentMap_HDR);
+    half3 manA = DecodeHDR(texCUBElod(_ManualEnvironmentMap, float4(diagA, 7.0)), _ManualEnvironmentMap_HDR);
+    half3 manB = DecodeHDR(texCUBElod(_ManualEnvironmentMap, float4(diagB, 7.0)), _ManualEnvironmentMap_HDR);
+    float manValid = ComputeCubemapValidity(manCol, manA, manB);
+    if (manValid > 0.01)
+    {
+        probeValid = manValid;
+        return manCol;
+    }
+
+    half3 specCol = DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, rayDir, 0.0), unity_SpecCube0_HDR);
+    half3 specA = DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, diagA, 7.0), unity_SpecCube0_HDR);
+    half3 specB = DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, diagB, 7.0), unity_SpecCube0_HDR);
+    probeValid = ComputeCubemapValidity(specCol, specA, specB);
+    return specCol;
 #else
-    half4 rawCube = UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, rayDir, 0.0);
-    return DecodeHDR(rawCube, unity_SpecCube0_HDR);
+    half3 col = DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, rayDir, 0.0), unity_SpecCube0_HDR);
+    half3 avgA = DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, diagA, 7.0), unity_SpecCube0_HDR);
+    half3 avgB = DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, diagB, 7.0), unity_SpecCube0_HDR);
+    probeValid = ComputeCubemapValidity(col, avgA, avgB);
+    return col;
 #endif
 }
 
-inline half3 SampleUniverseA(float3 eyePos, float3 lensedRay, float distToCenter, float meshRadius, float grabFade)
+struct LensingSampleInput
 {
-    half3 probeCol = SampleEnvironmentProbe(lensedRay);
+    float3 eyePos;
+    float3 rayDir;
+    float3 lensedRay;
+    float distToCenter;
+    float meshRadius;
+    float grabFade;
+};
+
+inline half3 SampleUniverseA(LensingSampleInput ctx)
+{
+    float probeValid = 1.0;
+    half3 probeCol = SampleEnvironmentProbe(ctx.lensedRay, probeValid);
     half3 col = probeCol;
 
 #if SINGULARITY_HAS_GRABPASS
-    if (grabFade > 0.001)
+    float projDist = max((ctx.distToCenter <= ctx.meshRadius) ? (ctx.meshRadius * 4.0) : ctx.distToCenter, 0.25);
+    float3 projWorld = ctx.eyePos + ctx.lensedRay * projDist;
+    float4 clipPos = UnityWorldToClipPos(projWorld);
+    float4 grabProj = ComputeGrabScreenPos(clipPos);
+    float2 grabUV = grabProj.xy / max(abs(clipPos.w), 1e-4);
+
+    // Smooth C-infinity stereographic-mirrored GrabPass fallback when the scene ReflectionProbe is unbaked/black
+    if (probeValid < 0.999)
     {
-        float projDist = (distToCenter <= meshRadius) ? (meshRadius * 4.0) : distToCenter;
-        float3 projWorld = eyePos + lensedRay * projDist;
-        float4 clipPos = UnityWorldToClipPos(projWorld);
-        float2 grabUV = ComputeGrabScreenPos(clipPos).xy / max(abs(clipPos.w), 1e-4);
-        float grabBlend = ComputeScreenGrabBlend(grabUV, clipPos.w, _ScreenBorderBlendWidth) * grabFade;
+        float2 clipXY = grabProj.xy - clipPos.w * 0.5;
+        float wFloor = projDist * 0.42;
+        float safeW = 0.5 * (clipPos.w + sqrt(clipPos.w * clipPos.w + wFloor * wFloor)) + wFloor * 0.12;
+        float2 stereoUV = (clipXY / max(safeW, 1e-3)) + 0.5;
+        half3 mirrorGrabCol = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_DarkRelativityGrab, MirrorGrabUV(stereoUV)).rgb;
+        probeCol = lerp(mirrorGrabCol, probeCol, (half)probeValid);
+    }
+
+    col = probeCol;
+    if (ctx.grabFade > 0.001)
+    {
+        float rayShift = saturate(length(ctx.lensedRay - ctx.rayDir) * 3.0);
+        float effBorder = clamp(_ScreenBorderBlendWidth * rayShift, 0.002, 0.48);
+        float grabBlend = ComputeScreenGrabBlend(grabUV, clipPos.w, effBorder) * lerp(1.0, ctx.grabFade, rayShift);
         if (grabBlend > 0.001)
         {
             half3 grabCol = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_DarkRelativityGrab, saturate(grabUV)).rgb;
             col = lerp(probeCol, grabCol, (half)grabBlend);
         }
     }
+#else
+    if (probeValid < 0.999)
+    {
+        half3 shFallback = max(ShadeSH9(float4(ctx.lensedRay, 1.0)), half3(0.0, 0.0, 0.0));
+        col = lerp(shFallback, probeCol, (half)probeValid);
+    }
 #endif
 
     return SamplePairedSingularity(
-        col, eyePos, lensedRay,
+        col, ctx.eyePos, ctx.lensedRay,
         _OtherSingularityPos, _OtherSingularityRadius, _OtherSingularityType,
         _WormholeSkybox, _WormholeSkybox_HDR, _SkyboxBrightness);
 }
