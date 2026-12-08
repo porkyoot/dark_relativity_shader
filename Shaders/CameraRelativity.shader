@@ -2,113 +2,112 @@ Shader "DarkRelativity/CameraRelativity"
 {
     Properties
     {
-        _MainTex ("Texture", 2D) = "white" {}
-        _PlayerSpeed ("Player Speed", Float) = 0.0
-        _SpeedOfLight ("Speed of Light (c)", Float) = 10.0
+        [HideInInspector] _MainTex("Screen Source", 2D) = "white" {}
+        [Header(Observer Relativistic Motion)]
+        _PlayerSpeed("Forward Speed (m/s)", Float) = 0.0
+        _SpeedOfLight("Simulated Speed of Light (m/s)", Float) = 10.0
+        _CameraFOV("Camera Vertical FOV (deg)", Range(30.0, 130.0)) = 75.0
+        _BeamingIntensity("Searchlight Beaming Intensity", Range(0.0, 1.0)) = 0.65
     }
-    
+
     SubShader
     {
-        Cull Off ZWrite Off ZTest Always
+        Tags { "RenderType" = "Opaque" "PreviewType" = "Plane" }
+        Cull Off
+        ZWrite Off
+        ZTest Always
 
         Pass
         {
+            Name "CameraRelativityAberration"
             CGPROGRAM
-            #pragma vertex vert
-            #pragma fragment frag
-            
-            #include "UnityCG.cginc"
+            #pragma target 3.0
+            #pragma vertex vert_cam
+            #pragma fragment frag_cam
+            #pragma multi_compile_instancing
 
-            struct appdata
+            #include "SingularityDoppler.cginc"
+
+            UNITY_DECLARE_SCREENSPACE_TEXTURE(_MainTex);
+            float4 _MainTex_TexelSize;
+            float _PlayerSpeed;
+            float _CameraFOV;
+
+            struct appdata_cam
             {
                 float4 vertex : POSITION;
                 float2 uv : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
-            struct v2f
+            struct v2f_cam
             {
                 float4 pos : SV_POSITION;
                 float2 uv : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+                UNITY_VERTEX_OUTPUT_STEREO
             };
 
-            sampler2D _MainTex;
-            float _PlayerSpeed;
-            float _SpeedOfLight;
-
-            // Applies the Relativistic Color Shift & Beaming
-            inline half3 ApplySpecialRelativityDoppler(half3 rgb, float doppler)
+            inline float EvaluateAberrationTangentRatio(float rPlane, float beta, float invGamma)
             {
-                half3 col = rgb;
-                if (doppler > 1.0)
-                {
-                    // Blueshift (Approaching)
-                    half s = saturate(1.0 - 1.0 / doppler);
-                    half3x3 M_blue = half3x3(
-                        1.0 - s, 0.0,     0.0,
-                        s,       1.0 - s, 0.0,
-                        s * 0.5, s,       1.0
-                    );
-                    col = mul(M_blue, rgb);
-                    // Desaturate to blinding white/UV at extreme speeds
-                    col = lerp(col, dot(col, half3(0.299, 0.587, 0.114)), s * 0.8);
-                }
-                else
-                {
-                    // Redshift (Receding)
-                    half s = saturate(1.0 - doppler);
-                    half3x3 M_red = half3x3(
-                        1.0,     s,       s * 0.5,
-                        0.0,     1.0 - s, s,
-                        0.0,     0.0,     1.0 - s
-                    );
-                    col = mul(M_red, rgb);
-                }
-                
-                // Relativistic Beaming (Searchlight effect)
-                // This naturally acts as a vignette, hiding the screen edges!
-                float beaming = pow(max(doppler, 0.0001), 4.0); 
-                return col * beaming;
+                float invLen = rsqrt(1.0 + rPlane * rPlane);
+                float cosPrime = invLen;
+                float sinPrime = rPlane * invLen;
+                float cosRest = (cosPrime - beta) / max(1.0 - beta * cosPrime, 1e-4);
+                float sinRest = (invGamma * sinPrime) / max(1.0 - beta * cosPrime, 1e-4);
+                float tanRest = sinRest / max(cosRest, 0.22);
+                return (rPlane > 1e-4) ? (tanRest / rPlane) : (invGamma / max(1.0 - beta, 1e-4));
             }
 
-            v2f vert (appdata v)
+            v2f_cam vert_cam(appdata_cam v)
             {
-                v2f o;
+                v2f_cam o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(v2f_cam, o);
+                UNITY_TRANSFER_INSTANCE_ID(v, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = v.uv;
                 return o;
             }
 
-            fixed4 frag (v2f i) : SV_Target
+            half4 frag_cam(v2f_cam i) : SV_Target
             {
-                // Calculate Beta (v/c), clamped safely just below 1.0 to prevent division by zero
+                UNITY_SETUP_INSTANCE_ID(i);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+
                 float c = max(_SpeedOfLight, 0.001);
-                float beta = clamp(_PlayerSpeed / c, -0.999, 0.999);
-                
-                float2 centeredUV = i.uv - 0.5;
-                
-                // Approximate angle based on distance from center of screen.
-                // Assuming a standard ~90 degree FOV where the edge is ~45 degrees off center.
-                float r = length(centeredUV) * 2.0; // 0 at center, 1 at edge
-                float cosTheta = lerp(1.0, 0.707, r); // 1.0 looking straight, 0.707 looking at edge
-                
-                // Relativistic Aberration (Visual Tunneling)
-                // As you approach c, the universe visually collapses into a bright point ahead of you.
-                // We pinch the UVs to simulate this light bending.
-                float pinch = (1.0 - abs(beta)) * 0.5 + 0.5; // Warps UVs inward as beta approaches 1
-                float2 distortedUV = centeredUV * pinch + 0.5;
-                
-                // Fetch the distorted screen pixel
-                half4 texColor = tex2D(_MainTex, distortedUV);
-                
-                // Calculate true Doppler Shift: D = sqrt(1 - beta^2) / (1 - beta * cosTheta)
-                float gammaInv = sqrt(1.0 - beta * beta);
-                float doppler = gammaInv / max(1.0 - beta * cosTheta, 0.0001);
-                
-                texColor.rgb = ApplySpecialRelativityDoppler(texColor.rgb, doppler);
-                
-                return texColor;
+                float beta = clamp(_PlayerSpeed / c, -0.985, 0.985);
+                if (abs(beta) < 1e-4)
+                {
+                    return UNITY_SAMPLE_SCREENSPACE_TEXTURE(_MainTex, i.uv);
+                }
+
+                float aspect = (_MainTex_TexelSize.w > 0.0) ? (_MainTex_TexelSize.z / _MainTex_TexelSize.w) : 1.7778;
+                float tanHalfFov = tan(radians(clamp(_CameraFOV, 30.0, 130.0)) * 0.5);
+                float2 ndc = (i.uv - 0.5) * 2.0;
+                float2 viewPlane = float2(ndc.x * aspect, ndc.y) * tanHalfFov;
+                float rPrime = length(viewPlane);
+                float cosThetaPrime = rsqrt(1.0 + rPrime * rPrime);
+                float invGamma = sqrt(max(1.0 - beta * beta, 1e-4));
+
+                // Smooth C-infinity radially symmetric Einstein relativistic aberration normalized to vertical frustum
+                float refRadius = tanHalfFov * 1.15;
+                float localRatio = EvaluateAberrationTangentRatio(rPrime, beta, invGamma);
+                float refRatio = EvaluateAberrationTangentRatio(refRadius, beta, invGamma);
+                float warpScale = clamp(localRatio / max(refRatio, 1e-4), 0.35, 1.65);
+
+                float2 warpedUV = (ndc * warpScale) * 0.5 + 0.5;
+                half4 srcCol = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_MainTex, clamp(warpedUV, 0.001, 0.999));
+
+                // Exact angle-dependent relativistic Doppler shift: forward blueshift searchlight -> neutral ring -> peripheral redshift
+                float doppler = invGamma / max(1.0 - beta * cosThetaPrime, 0.08);
+                half3 shifted = ApplyRelativisticSpectrumShift(srcCol.rgb, doppler, _BeamingIntensity);
+                return half4(shifted, srcCol.a);
             }
             ENDCG
         }
     }
+    Fallback Off
 }

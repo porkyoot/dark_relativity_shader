@@ -7,30 +7,74 @@ namespace DarkRelativity
     public class CameraRelativityEffect : MonoBehaviour
     {
         public Material relativityMaterial;
-        
-        [Header("Physics Settings")]
-        [Tooltip("The simulated speed of light. Lower this to make walking feel like warp speed!")]
+
+        [Header("Relativistic Observer Settings")]
+        [Tooltip("Simulated speed of light (m/s). Lower values (4-15) let walking or running trigger strong relativistic aberration and Doppler shift.")]
         public float speedOfLight = 10.0f;
-        
-        [Tooltip("Drag the player object (with Transform, Rigidbody, or CharacterController) here.")]
+
+        [Tooltip("Optional player root (Transform, Rigidbody, or CharacterController). Defaults to this Camera transform.")]
         public Transform playerTransform;
-        
-        [Tooltip("Manual speed override (if not using playerTransform)")]
+
+        [Tooltip("Manual forward speed override (m/s) used when stationary in Edit Mode or cutscenes.")]
         public float manualPlayerSpeed = 0.0f;
 
+        [Range(0.0f, 1.0f)]
+        [Tooltip("Controls relativistic searchlight brightness boosting.")]
+        public float beamingIntensity = 0.65f;
+
+        private Camera cachedCamera;
+        private Transform cachedTarget;
+        private Rigidbody cachedRigidbody;
+        private CharacterController cachedController;
         private Vector3 lastPosition;
         private Vector3 calculatedVelocity;
 
         private void OnEnable()
         {
-            if (playerTransform != null)
+            cachedCamera = GetComponent<Camera>();
+            RefreshTargetComponents();
+        }
+
+        private void RefreshTargetComponents()
+        {
+            Transform target = (playerTransform != null) ? playerTransform : transform;
+            if (cachedTarget == target)
             {
-                lastPosition = playerTransform.position;
+                return;
             }
-            else
+
+            cachedTarget = target;
+            cachedRigidbody = (playerTransform != null) ? playerTransform.GetComponent<Rigidbody>() : null;
+            cachedController = (playerTransform != null) ? playerTransform.GetComponent<CharacterController>() : null;
+            lastPosition = target.position;
+            calculatedVelocity = Vector3.zero;
+        }
+
+        private Vector3 ResolveObserverVelocity()
+        {
+            RefreshTargetComponents();
+
+            if (cachedRigidbody != null)
             {
-                lastPosition = transform.position;
+                lastPosition = cachedTarget.position;
+                return cachedRigidbody.velocity;
             }
+
+            if (cachedController != null)
+            {
+                lastPosition = cachedTarget.position;
+                return cachedController.velocity;
+            }
+
+            float dt = Time.deltaTime;
+            if (dt > 0.0001f)
+            {
+                Vector3 currentPos = cachedTarget.position;
+                calculatedVelocity = (currentPos - lastPosition) / dt;
+                lastPosition = currentPos;
+            }
+
+            return calculatedVelocity;
         }
 
         private void OnRenderImage(RenderTexture source, RenderTexture destination)
@@ -41,61 +85,18 @@ namespace DarkRelativity
                 return;
             }
 
-            float forwardSpeed = manualPlayerSpeed;
-            Transform target = (playerTransform != null) ? playerTransform : transform;
+            Vector3 velocity = ResolveObserverVelocity();
+            float measuredForward = Vector3.Dot(velocity, transform.forward);
+            float forwardSpeed = (Mathf.Abs(manualPlayerSpeed) > 0.0001f) ? manualPlayerSpeed : measuredForward;
 
-            // Track and calculate velocity
-            Vector3 velocity = Vector3.zero;
-            bool velocityFound = false;
-
-            if (playerTransform != null)
-            {
-                // Try Rigidbody
-                Rigidbody rb = playerTransform.GetComponent<Rigidbody>();
-                if (rb != null)
-                {
-                    velocity = rb.velocity;
-                    velocityFound = true;
-                }
-                
-                // Try CharacterController
-                if (!velocityFound)
-                {
-                    CharacterController cc = playerTransform.GetComponent<CharacterController>();
-                    if (cc != null)
-                    {
-                        velocity = cc.velocity;
-                        velocityFound = true;
-                    }
-                }
-            }
-
-            // Fallback: calculate velocity manually using position delta over time
-            if (!velocityFound)
-            {
-                float dt = Time.deltaTime;
-                if (dt > 0.0001f)
-                {
-                    Vector3 currentPos = target.position;
-                    calculatedVelocity = (currentPos - lastPosition) / dt;
-                    lastPosition = currentPos;
-                }
-                velocity = calculatedVelocity;
-            }
-            else
-            {
-                // Keep last position updated even when using component velocity
-                lastPosition = target.position;
-            }
-
-            // Find speed along the camera's forward looking direction
-            forwardSpeed = Vector3.Dot(velocity, transform.forward);
-
-            // Send the data to the shader
             relativityMaterial.SetFloat("_PlayerSpeed", forwardSpeed);
-            relativityMaterial.SetFloat("_SpeedOfLight", speedOfLight);
+            relativityMaterial.SetFloat("_SpeedOfLight", Mathf.Max(speedOfLight, 0.001f));
+            relativityMaterial.SetFloat("_BeamingIntensity", beamingIntensity);
+            if (cachedCamera != null)
+            {
+                relativityMaterial.SetFloat("_CameraFOV", cachedCamera.fieldOfView);
+            }
 
-            // Blit the screen
             Graphics.Blit(source, destination, relativityMaterial);
         }
     }

@@ -3,6 +3,11 @@
 
 #include "UnityCG.cginc"
 
+#define DR_PI 3.14159265359
+#define DR_HALF_PI 1.57079632679
+#define DR_TWO_PI 6.28318530718
+#define DR_LUT_MAX_ANGLE 32.0
+
 struct appdata
 {
     float4 vertex : POSITION;
@@ -13,42 +18,59 @@ struct appdata
 struct v2f
 {
     float4 pos : SV_POSITION;
-    float4 grabPos : TEXCOORD0;
-    float3 worldPos : TEXCOORD1;
-    float3 normalWorld : TEXCOORD3;
-    float4 screenCenter : TEXCOORD4;
-    float3 localPos : TEXCOORD6;
-    float distToCenter : TEXCOORD7;
-    float worldRs : TEXCOORD8;
-    float cosTheta_H : TEXCOORD9;
-    float theta_H : COLOR0;
+    float3 worldPos : TEXCOORD0;
+    float3 normalWorld : TEXCOORD1;
     UNITY_VERTEX_INPUT_INSTANCE_ID
     UNITY_VERTEX_OUTPUT_STEREO
 };
 
-// Uniforms
 float _RealRadius;
 float _DistortionStrength;
 float _DistortionPower;
 float _SpeedOfLight;
 float _RotationVelocity;
+float _BeamingIntensity;
 float _FringeWidth;
 float _FringeStrength;
-
-// Exposed Advanced Parameters
 float _HorizonLensingLimit;
-float _MaxDeflectionAngle;
 float _ScreenBorderBlendWidth;
+float _OuterEdgeBlendWidth;
+float _MaxRings;
 
 inline float3 GetEyePos()
 {
-    return mul(unity_CameraToWorld, float4(0.0, 0.0, 0.0, 1.0)).xyz;
+    return _WorldSpaceCameraPos;
+}
+
+inline float3 GetCenterWorld()
+{
+    return unity_ObjectToWorld._m03_m13_m23;
+}
+
+inline float3 GetSpinAxisWorld()
+{
+    float3 axis = float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21);
+    float len = length(axis);
+    return (len > 1e-5) ? (axis / len) : float3(0.0, 1.0, 0.0);
 }
 
 inline float GetMeshRadius()
 {
-    // Compute scale-independent world-space radius of the sphere mesh
-    return length(float3(unity_ObjectToWorld._m00, unity_ObjectToWorld._m10, unity_ObjectToWorld._m20)) * 0.5;
+    float sx = length(float3(unity_ObjectToWorld._m00, unity_ObjectToWorld._m10, unity_ObjectToWorld._m20));
+    float sy = length(float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21));
+    float sz = length(float3(unity_ObjectToWorld._m02, unity_ObjectToWorld._m12, unity_ObjectToWorld._m22));
+    return min(sx, min(sy, sz)) * 0.5;
+}
+
+inline float GetSafeMeshRadius()
+{
+    // Inscribed radius inside Unity's built-in 24-segment sphere chords to eliminate polygon faceting
+    return GetMeshRadius() * 0.960;
+}
+
+inline float GetDimensionlessSpin()
+{
+    return clamp(_RotationVelocity / max(_SpeedOfLight, 0.001), -0.99, 0.99);
 }
 
 inline v2f vert_common(appdata v)
@@ -58,198 +80,96 @@ inline v2f vert_common(appdata v)
     UNITY_INITIALIZE_OUTPUT(v2f, o);
     UNITY_TRANSFER_INSTANCE_ID(v, o);
     UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-    
+
     o.pos = UnityObjectToClipPos(v.vertex);
-    o.grabPos = ComputeGrabScreenPos(o.pos);
     o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
     o.normalWorld = UnityObjectToWorldNormal(v.normal);
-    
-    float3 centerWorld = unity_ObjectToWorld._m03_m13_m23;
-    o.screenCenter = ComputeGrabScreenPos(UnityWorldToClipPos(centerWorld));
-    o.localPos = v.vertex.xyz;
-    
-    float3 eyePos = GetEyePos();
-    float distToCenter = distance(eyePos, centerWorld);
-    float meshRadius = GetMeshRadius();
-    float worldRs = meshRadius * saturate(_RealRadius / 0.5);
-    
-    float cosTheta_H = 0.0;
-    
-    #if defined(_ANALYTICMETRIC_BLACKHOLE)
-        if (distToCenter >= worldRs * 1.5)
-        {
-            float sinTheta_H = (2.598076 * worldRs) / (distToCenter * sqrt(max(0.0001, 1.0 - worldRs / distToCenter)));
-            cosTheta_H = sqrt(max(0.0, 1.0 - saturate(sinTheta_H * sinTheta_H)));
-        }
-        else
-        {
-            // Smoothly expand the shadow to cover the entire sky (cosTheta_H -> -1.0) as we fall to the center
-            cosTheta_H = (distToCenter / max(worldRs * 1.5, 0.0001)) - 1.0;
-        }
-    #else
-        // Ellis Wormhole throat size (no spatial curvature magnification)
-        if (distToCenter >= worldRs)
-        {
-            float sinTheta_H = worldRs / max(distToCenter, 0.0001);
-            cosTheta_H = sqrt(max(0.0, 1.0 - sinTheta_H * sinTheta_H));
-        }
-        else
-        {
-            cosTheta_H = 0.0; // Throat covers entire forward view when inside
-        }
-    #endif
-    
-    float theta_H = acos(clamp(cosTheta_H, -1.0, 1.0));
-    
-    o.distToCenter = distToCenter;
-    o.worldRs = worldRs;
-    o.cosTheta_H = cosTheta_H;
-    o.theta_H = theta_H;
-    
     return o;
 }
 
-// Unified Doppler Factor based on precomputed LUT values
-inline float GetUnifiedDoppler(float3 rayDir, float3 singularityDir, float3 perpendicular, float distToCenter, float worldRs)
+// Bardeen / Kerr D-shaped shadow asymmetry and slight polar oblateness
+inline float ComputeKerrHorizonScale(float3 rayDir, float3 singularityDir, float3 perpendicular, float3 spinAxis)
 {
-    float gravPotential = worldRs / max(distToCenter, 0.0001);
-    float cosTheta = dot(rayDir, singularityDir);
-    
-    // Gravitational redshift (relaxed scaling)
-    float c = max(_SpeedOfLight, 0.001);
-    float z_g = gravPotential * (30.0 / c); // Relaxed multiplier
-    // Clamp D_grav to a much wider range to allow intense color shifts (blueshift/redshift)
-    // without causing glare, since beaming brightness is separately clamped in ApplyBackgroundDoppler.
-    float D_grav = clamp(exp(-cosTheta * z_g), 0.05, 15.0);
-    
-    // Rotational frame-dragging shift: Local Y axis of the mesh is the spin axis
-    float3 localY = normalize(float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21));
-    float3 spinDir = normalize(cross(singularityDir, localY + float3(1e-6, 0.0, 0.0)));
-    
-    float theta = acos(clamp(cosTheta, -1.0, 1.0));
-    
-    float cosTheta_H;
-    if (distToCenter >= worldRs)
+    float a = GetDimensionlessSpin();
+    float absA = abs(a);
+    if (absA < 1e-4)
     {
-        float sinTheta_H_d = worldRs / max(distToCenter, 0.0001);
-        cosTheta_H = sqrt(max(0.0, 1.0 - sinTheta_H_d * sinTheta_H_d));
+        return 1.0;
     }
-    else
-    {
-        cosTheta_H = - (1.0 - distToCenter / max(worldRs, 0.0001));
-    }
-    float theta_H = acos(clamp(cosTheta_H, -1.0, 1.0));
-    
-    // Calculate rotation natively. _RotationVelocity is a fraction of c (-0.99 to 0.99)
-    // We decay it as a power of 1.5 so the visible accretion area retains some velocity
-    float angleDecay = pow(saturate(theta_H / max(theta, 0.0001)), 1.5);
-    float distanceDecay = sqrt(worldRs / max(distToCenter, 0.0001));
-    float perpLen = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
-    float v_frac = _RotationVelocity * angleDecay * distanceDecay * perpLen;
-    
-    // Relativistic Doppler from rotation
-    float v_proj = dot(perpendicular, spinDir) * v_frac;
-    
-    // Relaxed rotational Doppler to keep colors highly saturated instead of flaring to white
-    float beta = clamp(v_proj * 0.8, -0.75, 0.75);
-    
-    // Doppler shift formula: D = sqrt((1 + beta) / (1 - beta))
-    float spinDopplerFactor = sqrt((1.0 + beta) / (1.0 - beta));
-    
-    return D_grav * spinDopplerFactor;
+
+    float polarCos = dot(rayDir, spinAxis);
+    float polarSqueeze = 1.0 - (polarCos * polarCos) * absA * 0.14;
+
+    float3 rawSpin = cross(singularityDir, spinAxis);
+    float sinInc = length(rawSpin);
+    float3 progradeDir = (sinInc > 1e-4) ? (rawSpin / sinInc) : float3(0.0, 0.0, 0.0);
+
+    // Prograde photons orbit closer to the horizon (flattening the approaching side into a D-shadow)
+    float eqAlign = dot(perpendicular, progradeDir) * sign(a);
+    float progradeFlatten = max(eqAlign, 0.0) * 0.19;
+    float retrogradeBulge = max(-eqAlign, 0.0) * 0.05;
+    float dShadow = 1.0 + (-progradeFlatten + retrogradeBulge) * sinInc * absA;
+
+    return clamp(polarSqueeze * dShadow, 0.62, 1.20);
 }
 
-inline half3 RGBtoHSV(half3 c)
+// Exact Perlick & Tsupko (2022) Schwarzschild shadow cosine outside photon sphere (r >= 1.5 Rs),
+// with C1-continuous Painleve-Gullstrand infalling-observer continuation across r = 1.5 Rs and r = Rs.
+inline float ComputeBlackHoleHorizonCos(float distToCenter, float effRs)
 {
-    half4 K = half4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
-    half4 p = lerp(half4(c.bg, K.wz), half4(c.gb, K.xy), step(c.b, c.g));
-    half4 q = lerp(half4(p.xyw, c.r), half4(c.r, p.yzx), step(p.x, c.r));
-
-    half d = q.x - min(q.w, q.y);
-    half e = 1.0e-10;
-    return half3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
-}
-
-inline half3 HSVtoRGB(half3 c)
-{
-    half4 K = half4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
-    half3 p = abs(frac(c.xxx + K.xyz) * 6.0 - K.www);
-    return c.z * lerp(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
-}
-
-
-float _BeamingIntensity;
-
-inline half3 ApplyBackgroundDoppler(half3 rgb, float doppler)
-{
-    half3 col = rgb;
-    
-    if (doppler > 1.0)
+    float rs = max(effRs, 1e-5);
+    if (distToCenter >= rs * 1.5)
     {
-        // Blueshift: Maps energy towards blue
-        half s = saturate(1.0 - 1.0 / doppler);
-        
-        half3x3 M_blue = half3x3(
-            1.0 - s, 0.0,     0.0,
-            s,       1.0 - s, 0.0,
-            s * 0.5, s,       1.0
-        );
-        col = mul(M_blue, rgb);
-        
-        // Desaturate at higher blueshifts to represent ultraviolet white glow
-        col = lerp(col, dot(col, half3(0.299, 0.587, 0.114)), s * 0.5);
+        float x = rs / distToCenter;
+        return (1.0 - 1.5 * x) * sqrt(1.0 + 3.0 * x);
     }
-    else
-    {
-        // Redshift: Maps energy towards red
-        half s = saturate(1.0 - doppler);
-        
-        half3x3 M_red = half3x3(
-            1.0,     s,       s * 0.5,
-            0.0,     1.0 - s, s,
-            0.0,     0.0,     1.0 - s
-        );
-        col = mul(M_red, rgb);
-    }
-    
-    // Relativistic Beaming: power-of-three intensity scaling (clamped to prevent glare)
-    float rawBeaming = pow(max(doppler, 0.0001), 3.0);
-    float clampedBeaming = clamp(rawBeaming, 0.1, 4.0);
-    float beaming = lerp(1.0, clampedBeaming, _BeamingIntensity);
-    return col * (half)beaming;
+
+    // t in [0, 1] for r in [0, 1.5 Rs]; matches value 0 and slope 2/sqrt(3) at r = 1.5 Rs
+    float t = saturate(distToCenter / (rs * 1.5));
+    return -(1.0 - t) * (1.0 + 0.7320508 * t);
 }
 
-inline half3 CheckOtherSingularity(half3 originalColor, float3 eyePos, float3 ray_Lensed, float4 otherPos, float otherRadius, float otherType, samplerCUBE wormholeSkybox, half4 wormholeSkybox_HDR, float skyboxBrightness)
+inline float ComputeOuterMeshEdgeFade(float distToCenter, float safeMeshRadius, float cosViewToCenter)
 {
-    if (otherType > 0.5 && otherRadius > 0.001)
+    if (distToCenter <= safeMeshRadius)
     {
-        float3 O = eyePos - otherPos.xyz;
-        float B = dot(O, ray_Lensed);
-        float C = dot(O, O) - otherRadius * otherRadius;
-        float D = B * B - C;
-        if (D >= 0.0)
-        {
-            float t1 = -B - sqrt(D);
-            float t2 = -B + sqrt(D);
-            float t = (C < 0.0) ? 0.0 : ((t1 > 0.0) ? t1 : t2);
-            
-            if (t > 0.0)
-            {
-                if (otherType < 1.5)
-                {
-                    // Black Hole: render as a black sphere
-                    return half3(0,0,0);
-                }
-                else
-                {
-                    // Wormhole: render as a sphere showing Universe B skybox
-                    half4 otherSky = texCUBElod(wormholeSkybox, float4(ray_Lensed, 0.0));
-                    return DecodeHDR(otherSky, wormholeSkybox_HDR) * skyboxBrightness;
-                }
-            }
-        }
+        return 1.0;
     }
-    return originalColor;
+
+    float sinMesh = saturate(safeMeshRadius / max(distToCenter, 1e-4));
+    float cosMesh = sqrt(max(0.0, 1.0 - sinMesh * sinMesh));
+    float blendRange = max(_OuterEdgeBlendWidth, 0.005) * (1.0 - cosMesh);
+    float t = saturate((cosViewToCenter - cosMesh) / max(blendRange, 1e-5));
+    return t * t * (3.0 - 2.0 * t);
 }
 
-#endif // BLACK_HOLE_COMMON_INCLUDED
+inline float ComputeMeshDeflectionDamping(float distToCenter, float safeMeshRadius, float thetaFromCenter)
+{
+    if (distToCenter <= safeMeshRadius)
+    {
+        return 1.0;
+    }
+
+    float sinMesh = saturate(safeMeshRadius / max(distToCenter, 1e-4));
+    float thetaMesh = asin(sinMesh);
+    float fadeBand = max(thetaMesh * max(_OuterEdgeBlendWidth * 1.8, 0.12), 1e-4);
+    float t = saturate((thetaMesh - thetaFromCenter) / fadeBand);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+// Smooth super-elliptical vignette for GrabPass -> ReflectionProbe transition (no diagonal corner box)
+inline float ComputeScreenGrabBlend(float2 uv, float clipW, float borderWidth)
+{
+    if (clipW <= 0.0 || any(uv <= 0.0) || any(uv >= 1.0))
+    {
+        return 0.0;
+    }
+
+    float bw = clamp(borderWidth, 0.02, 0.48);
+    float2 halfSpan = float2(0.5 - bw, 0.5 - bw);
+    float2 excess = max(abs(uv - 0.5) - halfSpan, 0.0) / bw;
+    float radial = saturate(1.0 - length(excess));
+    return radial * radial * (3.0 - 2.0 * radial);
+}
+
+#endif // SINGULARITY_COMMON_INCLUDED

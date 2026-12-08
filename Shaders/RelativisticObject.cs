@@ -5,176 +5,186 @@ namespace DarkRelativity
     [ExecuteAlways]
     public class RelativisticObject : MonoBehaviour
     {
+        private const string ShaderName = "DarkRelativity/SpecialRelativityObject";
+        private static readonly Bounds ExpandedBounds = new Bounds(Vector3.zero, Vector3.one * 10000f);
+
+        [Tooltip("World-space direction of relativistic motion.")]
         public Vector3 velocityDirection = Vector3.forward;
-        [Range(0f, 0.999f)] public float speedFractionOfC = 0.8f;
-        
+
+        [Range(0f, 0.995f)]
+        [Tooltip("Object velocity as a fraction of the speed of light (beta = v / c).")]
+        public float speedFractionOfC = 0.8f;
+
+        [Tooltip("Simulated speed of light (m/s) controlling Terrell-Penrose optical delay.")]
+        public float speedOfLight = 100.0f;
+
         private Renderer cachedRenderer;
+        private MeshFilter cachedMeshFilter;
         private Material originalMaterial;
         private Material relativisticMaterial;
+        private Mesh originalMesh;
+        private Bounds originalSkinnedBounds;
 
-        void OnEnable()
+        private void OnEnable()
         {
             cachedRenderer = GetComponent<Renderer>();
+            cachedMeshFilter = GetComponent<MeshFilter>();
             SetupMaterials();
         }
 
-        void OnDisable()
+        private void OnDisable()
         {
             RestoreMaterials();
         }
 
-        void Update()
+        private void Update()
         {
-            if (cachedRenderer == null)
+            if (cachedRenderer == null || relativisticMaterial == null)
             {
-                cachedRenderer = GetComponent<Renderer>();
-                SetupMaterials();
+                return;
             }
 
-            if (cachedRenderer != null && relativisticMaterial != null)
+            if (originalMaterial != null)
             {
-                // Sync texture and color in case the original material changes in the editor
-                if (originalMaterial != null)
-                {
-                    Texture srcTex = originalMaterial.mainTexture;
-                    if (srcTex == null)
-                    {
-                        if (originalMaterial.HasProperty("_BaseMap")) srcTex = originalMaterial.GetTexture("_BaseMap");
-                        else if (originalMaterial.HasProperty("_MainTex")) srcTex = originalMaterial.GetTexture("_MainTex");
-                    }
+                SyncSourceTexture(originalMaterial, relativisticMaterial);
+                SyncSourceColor(originalMaterial, relativisticMaterial);
+            }
 
-                    if (srcTex != null)
-                    {
-                        relativisticMaterial.mainTexture = srcTex;
-                        
-                        if (originalMaterial.HasProperty("_BaseMap"))
-                        {
-                            relativisticMaterial.mainTextureScale = originalMaterial.GetTextureScale("_BaseMap");
-                            relativisticMaterial.mainTextureOffset = originalMaterial.GetTextureOffset("_BaseMap");
-                        }
-                        else if (originalMaterial.HasProperty("_MainTex"))
-                        {
-                            relativisticMaterial.mainTextureScale = originalMaterial.GetTextureScale("_MainTex");
-                            relativisticMaterial.mainTextureOffset = originalMaterial.GetTextureOffset("_MainTex");
-                        }
-                    }
+            ApplyMotionUniforms(relativisticMaterial);
+        }
 
-                    Color tintColor = Color.white;
-                    bool hasColorValue = false;
-                    
-                    if (originalMaterial.HasProperty("_Color"))
-                    {
-                        tintColor = originalMaterial.color;
-                        hasColorValue = true;
-                    }
-                    else if (originalMaterial.HasProperty("_BaseColor"))
-                    {
-                        tintColor = originalMaterial.GetColor("_BaseColor");
-                        hasColorValue = true;
-                    }
+        private static string ResolveSourceTextureProperty(Material src)
+        {
+            if (src.HasProperty("_BaseMap")) return "_BaseMap";
+            if (src.HasProperty("_MainTex")) return "_MainTex";
+            return null;
+        }
 
-                    if (hasColorValue && relativisticMaterial.HasProperty("_BaseColor"))
-                    {
-                        relativisticMaterial.SetColor("_BaseColor", tintColor);
-                    }
-                }
+        private static void SyncSourceTexture(Material src, Material dst)
+        {
+            string texProp = ResolveSourceTextureProperty(src);
+            Texture srcTex = src.mainTexture;
+            if (srcTex == null && texProp != null)
+            {
+                srcTex = src.GetTexture(texProp);
+            }
 
-                // Apply special relativity parameters to the material
-                if (relativisticMaterial.HasProperty("_VelocityDir"))
-                {
-                    relativisticMaterial.SetVector("_VelocityDir", velocityDirection.normalized);
-                }
-                if (relativisticMaterial.HasProperty("_SpeedFraction"))
-                {
-                    relativisticMaterial.SetFloat("_SpeedFraction", speedFractionOfC);
-                }
+            if (srcTex == null)
+            {
+                return;
+            }
+
+            dst.mainTexture = srcTex;
+            if (texProp != null)
+            {
+                dst.mainTextureScale = src.GetTextureScale(texProp);
+                dst.mainTextureOffset = src.GetTextureOffset(texProp);
             }
         }
 
-        private Mesh originalMesh;
-        private Bounds originalSkinnedBounds;
-
-        private void SetupMaterials()
+        private static void SyncSourceColor(Material src, Material dst)
         {
-            if (cachedRenderer == null) return;
+            if (!dst.HasProperty("_BaseColor"))
+            {
+                return;
+            }
 
-            // Disable occlusion culling so the object is never culled when out of its original bounds
+            if (src.HasProperty("_Color"))
+            {
+                dst.SetColor("_BaseColor", src.color);
+            }
+            else if (src.HasProperty("_BaseColor"))
+            {
+                dst.SetColor("_BaseColor", src.GetColor("_BaseColor"));
+            }
+        }
+
+        private void ApplyMotionUniforms(Material dst)
+        {
+            Vector3 dir = (velocityDirection.sqrMagnitude > 1e-6f) ? velocityDirection.normalized : Vector3.forward;
+            dst.SetVector("_VelocityDir", new Vector4(dir.x, dir.y, dir.z, 0f));
+            dst.SetFloat("_SpeedFraction", Mathf.Clamp(speedFractionOfC, 0f, 0.995f));
+            dst.SetFloat("_SpeedOfLight", Mathf.Max(speedOfLight, 0.001f));
+        }
+
+        private void ExpandBoundsForTerrellSkew()
+        {
             cachedRenderer.allowOcclusionWhenDynamic = false;
-
-            // Expand bounds to prevent frustum culling when the shader displaces/skews the object's vertices
             if (cachedRenderer is SkinnedMeshRenderer smr)
             {
                 originalSkinnedBounds = smr.localBounds;
-                smr.localBounds = new Bounds(Vector3.zero, Vector3.one * 10000f);
+                smr.localBounds = ExpandedBounds;
+                return;
             }
-            else
+
+            if (cachedMeshFilter != null && cachedMeshFilter.sharedMesh != null)
             {
-                MeshFilter mf = GetComponent<MeshFilter>();
-                if (mf != null)
-                {
-                    originalMesh = mf.sharedMesh;
-                    if (originalMesh != null)
-                    {
-                        // Instantiates the mesh to safely modify bounds without affecting the project asset
-                        Mesh instancedMesh = mf.mesh; 
-                        instancedMesh.bounds = new Bounds(Vector3.zero, Vector3.one * 10000f);
-                    }
-                }
+                originalMesh = cachedMeshFilter.sharedMesh;
+                Mesh instancedMesh = cachedMeshFilter.mesh;
+                instancedMesh.bounds = ExpandedBounds;
             }
+        }
+
+        private void SetupMaterials()
+        {
+            if (cachedRenderer == null)
+            {
+                return;
+            }
+
+            ExpandBoundsForTerrellSkew();
 
             Material[] mats = cachedRenderer.sharedMaterials;
-            if (mats == null || mats.Length == 0) return;
+            if (mats == null || mats.Length == 0 || mats[0] == null)
+            {
+                return;
+            }
 
-            // If already swapped, do not replace again
-            if (mats[0] != null && mats[0].shader != null && mats[0].shader.name == "DarkRelativity/SpecialRelativityObject")
+            if (mats[0].shader != null && mats[0].shader.name == ShaderName)
             {
                 relativisticMaterial = mats[0];
                 return;
             }
 
-            // Save the original material
-            originalMaterial = mats[0];
-
-            // Create a runtime instance of the relativistic material
-            Shader relativisticShader = Shader.Find("DarkRelativity/SpecialRelativityObject");
-            if (relativisticShader != null)
+            Shader relativisticShader = Shader.Find(ShaderName);
+            if (relativisticShader == null)
             {
-                relativisticMaterial = new Material(relativisticShader);
-                relativisticMaterial.name = originalMaterial.name + " (Relativistic)";
-
-                // Replace the renderer's materials array with ONLY the relativistic material
-                cachedRenderer.sharedMaterials = new Material[] { relativisticMaterial };
+                return;
             }
+
+            originalMaterial = mats[0];
+            relativisticMaterial = new Material(relativisticShader)
+            {
+                name = originalMaterial.name + " (Relativistic)"
+            };
+            cachedRenderer.sharedMaterials = new[] { relativisticMaterial };
         }
 
         private void RestoreMaterials()
         {
-            if (cachedRenderer != null)
+            if (cachedRenderer == null)
             {
-                cachedRenderer.allowOcclusionWhenDynamic = true;
-
-                if (cachedRenderer is SkinnedMeshRenderer smr)
-                {
-                    smr.localBounds = originalSkinnedBounds;
-                }
-                else
-                {
-                    MeshFilter mf = GetComponent<MeshFilter>();
-                    if (mf != null && originalMesh != null)
-                    {
-                        mf.sharedMesh = originalMesh;
-                    }
-                }
-
-                if (originalMaterial != null)
-                {
-                    cachedRenderer.sharedMaterials = new Material[] { originalMaterial };
-                }
-
-                originalMesh = null;
-                originalMaterial = null;
-                relativisticMaterial = null;
+                return;
             }
+
+            cachedRenderer.allowOcclusionWhenDynamic = true;
+            if (cachedRenderer is SkinnedMeshRenderer smr)
+            {
+                smr.localBounds = originalSkinnedBounds;
+            }
+            else if (cachedMeshFilter != null && originalMesh != null)
+            {
+                cachedMeshFilter.sharedMesh = originalMesh;
+            }
+
+            if (originalMaterial != null)
+            {
+                cachedRenderer.sharedMaterials = new[] { originalMaterial };
+            }
+
+            originalMesh = null;
+            originalMaterial = null;
+            relativisticMaterial = null;
         }
     }
 }

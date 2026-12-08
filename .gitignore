@@ -1,5 +1,10 @@
-*.meta
 Sources~/
+/AGENTS.md.meta
+/Taskfile.yml.meta
+/garde-fou.toml.meta
+/garde.lock.meta
+/lefthook.yml.meta
+/mise.toml.meta
 
 # >>> garde-fou managed >>>
 # OS & Editors

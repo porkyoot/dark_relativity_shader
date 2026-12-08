@@ -112,10 +112,10 @@ Material:
     - _GlossMapScale: 1
     - _Glossiness: 0.5
     - _GlossyReflections: 1
-    - _HorizonLensingLimit: 0.603
+    - _HorizonLensingLimit: 0.85
     - _InnerCurvePower: 3
     - _InnerRefraction: 1
-    - _LUTMaxDistance: 50
+    - _LUTMaxDistance: 100
     - _MaxDeflectionAngle: 3.77
     - _MaxPlayers: 80
     - _MaxRings: 3
@@ -123,8 +123,9 @@ Material:
     - _Mode: 0
     - _OcclusionStrength: 1
     - _OtherPlayersDotSize: 1
-    - _OtherSingularityRadius: 47.284985
-    - _OtherSingularityType: 1
+    - _OtherSingularityRadius: 0
+    - _OtherSingularityType: 0
+    - _OuterEdgeBlendWidth: 0.20
     - _Parallax: 0.02
     - _PlayerDotSize: 1
     - _RealRadius: 0.091

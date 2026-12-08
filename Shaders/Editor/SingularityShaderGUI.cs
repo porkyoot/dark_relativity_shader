@@ -1,411 +1,226 @@
-using UnityEngine;
 using UnityEditor;
-using System.IO;
+using UnityEngine;
 
 namespace DarkRelativity
 {
     public class SingularityShaderGUI : ShaderGUI
     {
-        public enum MetricType
-        {
-            BlackHole_Schwarzschild = 0,
-            Wormhole_Ellis = 1
-        }
+        private bool showBakerFoldout;
+        private bool showPairingFoldout;
 
-        public override void OnGUI(MaterialEditor materialEditor, MaterialProperty[] properties)
+        public override void OnGUI(MaterialEditor materialEditor, MaterialProperty[] props)
         {
             Material targetMat = materialEditor.target as Material;
-
-            // Find properties
-            MaterialProperty analyticMetric = FindProperty("_AnalyticMetric", properties);
-            MaterialProperty realRadius = FindProperty("_RealRadius", properties);
-            MaterialProperty distortionStrength = FindProperty("_DistortionStrength", properties);
-            MaterialProperty distortionPower = FindProperty("_DistortionPower", properties);
-            MaterialProperty screenBorderBlend = FindProperty("_ScreenBorderBlendWidth", properties);
-            MaterialProperty outerEdgeBlend = FindProperty("_OuterEdgeBlendWidth", properties);
-            MaterialProperty maxRings = FindProperty("_MaxRings", properties);
-            
-            MaterialProperty speedOfLight = FindProperty("_SpeedOfLight", properties);
-            MaterialProperty rotationVelocity = FindProperty("_RotationVelocity", properties);
-            MaterialProperty beamingIntensity = FindProperty("_BeamingIntensity", properties);
-            
-            MaterialProperty fringeWidth = FindProperty("_FringeWidth", properties);
-            MaterialProperty fringeStrength = FindProperty("_FringeStrength", properties);
-            MaterialProperty horizonLensingLimit = FindProperty("_HorizonLensingLimit", properties);
-            
-            MaterialProperty wormholeSkybox = FindProperty("_WormholeSkybox", properties);
-            MaterialProperty skyboxBrightness = FindProperty("_SkyboxBrightness", properties);
-            MaterialProperty innerRefraction = FindProperty("_InnerRefraction", properties);
-            MaterialProperty innerCurvePower = FindProperty("_InnerCurvePower", properties);
-            MaterialProperty edgeBlendWidth = FindProperty("_EdgeBlendWidth", properties);
-            MaterialProperty timeDilationShift = FindProperty("_TimeDilationShift", properties);
-            MaterialProperty wormholeDepth = FindProperty("_WormholeDepth", properties);
-            
-            MaterialProperty useGeodesicLUT = FindProperty("_UseGeodesicLUT", properties);
-            MaterialProperty geodesicLUT = FindProperty("_GeodesicLUT", properties);
-            MaterialProperty lutMaxDistance = FindProperty("_LUTMaxDistance", properties);
-            
-            MaterialProperty useManualProbe = FindProperty("_UseManualProbe", properties, false);
-            MaterialProperty manualEnvironmentMap = FindProperty("_ManualEnvironmentMap", properties);
-
-            MaterialProperty otherSingularityPos = FindProperty("_OtherSingularityPos", properties);
-            MaterialProperty otherSingularityRadius = FindProperty("_OtherSingularityRadius", properties);
-            MaterialProperty otherSingularityType = FindProperty("_OtherSingularityType", properties);
-
-            // Auto-detect other singularity in the active scene to dynamically lens each other
-            Vector4 otherPos = Vector4.zero;
-            float otherRadius = 0f;
-            float otherType = 0f; // 0 = None, 1 = Black Hole, 2 = Wormhole
-            
-            Renderer[] renderers = Object.FindObjectsOfType<Renderer>();
-            foreach (var r in renderers)
+            if (targetMat == null)
             {
-                if (r == null || !r.gameObject.activeInHierarchy) continue;
-                
-                Material m = r.sharedMaterial;
-                if (m == null || m == targetMat) continue;
-                
-                Shader s = m.shader;
-                if (s == null) continue;
-                
-                if (s.name.Contains("DarkRelativity/Singularity"))
-                {
-                    Transform t = r.transform;
-                    otherPos = t.position;
-                    
-                    float scale = Mathf.Max(t.lossyScale.x, Mathf.Max(t.lossyScale.y, t.lossyScale.z));
-                    float realRad = m.HasProperty("_RealRadius") ? m.GetFloat("_RealRadius") : 0.15f;
-                    
-                    // Schwarzschild Black Hole apparent horizon is lensed to 2.598x, Wormhole throat is 1.0x
-                    bool isBH = m.IsKeywordEnabled("_ANALYTICMETRIC_BLACKHOLE");
-                    if (isBH)
-                    {
-                        otherType = 1.0f; // Black Hole
-                        otherRadius = scale * realRad * 2.598076f;
-                    }
-                    else
-                    {
-                        otherType = 2.0f; // Wormhole
-                        otherRadius = scale * realRad * 1.0f;
-                    }
-                    break; // Support one other singularity for interaction
-                }
+                return;
             }
-            
-            otherSingularityPos.vectorValue = otherPos;
-            otherSingularityRadius.floatValue = otherRadius;
-            otherSingularityType.floatValue = otherType;
 
-            // 1. Choose Singularity Type at the top
-            MetricType metric = (MetricType)analyticMetric.floatValue;
+            MetricType metric = DrawHeaderAndMetricSelector(targetMat, props);
+            SingularityInspectorSections.DrawPhysicsReadoutCard(targetMat, metric);
+            DrawValidationWarnings(targetMat, metric);
+
+            DrawCoreLensingSection(materialEditor, props);
+            DrawMetricSpecificSection(materialEditor, props, metric);
+            DrawEnvironmentSection(materialEditor, props, targetMat);
+            DrawGeodesicLutSection(materialEditor, props, targetMat, metric);
+            DrawPairedSingularitySection(materialEditor, props, targetMat);
+        }
+
+        private static MetricType DrawHeaderAndMetricSelector(Material targetMat, MaterialProperty[] props)
+        {
+            MaterialProperty analyticMetric = FindProperty("_AnalyticMetric", props);
+            MetricType metric = (MetricType)Mathf.RoundToInt(analyticMetric.floatValue);
+
+            SingularityInspectorSections.DrawQuickPresets(targetMat, ref metric);
+            EditorGUILayout.Space(4);
+
             EditorGUI.BeginChangeCheck();
-            metric = (MetricType)EditorGUILayout.EnumPopup("Singularity Type", metric);
+            metric = (MetricType)EditorGUILayout.EnumPopup(
+                new GUIContent("Singularity Metric", "Schwarzschild/Kerr Black Hole or traversable Ellis-Bronnikov Wormhole."),
+                metric);
             if (EditorGUI.EndChangeCheck())
             {
                 analyticMetric.floatValue = (float)metric;
-                targetMat.SetFloat("_AnalyticMetric", (float)metric);
-                
-                // Toggle proper keyword fallback if not using LUT
+                SingularityInspectorSections.ApplyMetricKeywords(targetMat, metric);
+                SingularityInspectorSections.AutoAssignDefaultLut(targetMat, metric);
+            }
+
+            return metric;
+        }
+
+        private static void DrawValidationWarnings(Material targetMat, MetricType metric)
+        {
+            bool isQuest = targetMat.shader != null && targetMat.shader.name.Contains("Quest");
+            if (isQuest && targetMat.GetTexture("_ManualEnvironmentMap") == null)
+            {
+                EditorGUILayout.HelpBox(
+                    "Quest Mode: GrabPass is disabled on mobile VR for framerate. Assign a baked Reflection Probe cubemap to 'Environment Cubemap (Universe A)'.",
+                    MessageType.Warning);
+            }
+
+            if (metric == MetricType.Wormhole_Ellis && targetMat.GetTexture("_WormholeSkybox") == null)
+            {
+                EditorGUILayout.HelpBox(
+                    "Wormhole Mode: Assign a Cubemap to 'Destination Skybox (Universe B)' to render the other side of the throat.",
+                    MessageType.Info);
+            }
+
+            if (targetMat.GetFloat("_UseGeodesicLUT") > 0.5f && targetMat.GetTexture("_GeodesicLUT") == null)
+            {
+                EditorGUILayout.HelpBox("Ray-Traced Geodesic LUT is enabled, but no LUT texture is assigned.", MessageType.Warning);
+                if (GUILayout.Button("Auto-Assign Default Baked LUT"))
+                {
+                    SingularityInspectorSections.AutoAssignDefaultLut(targetMat, metric);
+                }
+            }
+        }
+
+        private static void DrawCoreLensingSection(MaterialEditor ed, MaterialProperty[] props)
+        {
+            EditorGUILayout.Space(6);
+            EditorGUILayout.LabelField("Geometry & Gravitational Lensing", EditorStyles.boldLabel);
+            ed.ShaderProperty(FindProperty("_RealRadius", props), "Horizon / Throat Size");
+            ed.ShaderProperty(FindProperty("_DistortionStrength", props), "Lensing Deflection Scale");
+            ed.ShaderProperty(FindProperty("_MaxRings", props), "Max Photon Ring Orbits");
+            ed.ShaderProperty(FindProperty("_OuterEdgeBlendWidth", props), "Outer Sphere Feather");
+
+            MaterialProperty screenBlend = FindProperty("_ScreenBorderBlendWidth", props, false);
+            if (screenBlend != null)
+            {
+                ed.ShaderProperty(screenBlend, "Screen-Edge Probe Feather");
+            }
+        }
+
+        private static void DrawMetricSpecificSection(MaterialEditor ed, MaterialProperty[] props, MetricType metric)
+        {
+            EditorGUILayout.Space(6);
+            if (metric == MetricType.BlackHole_Schwarzschild)
+            {
+                EditorGUILayout.LabelField("Kerr Spin & Photon Ring Corona", EditorStyles.boldLabel);
+                ed.ShaderProperty(FindProperty("_SpeedOfLight", props), "Speed of Light Scale (c)");
+                ed.ShaderProperty(FindProperty("_RotationVelocity", props), "Kerr Spin Velocity (<= c)");
+                ed.ShaderProperty(FindProperty("_BeamingIntensity", props), "Doppler Beaming Intensity");
+                ed.ShaderProperty(FindProperty("_FringeWidth", props), "Photon Ring Corona Width");
+                ed.ShaderProperty(FindProperty("_FringeStrength", props), "Photon Ring Corona Glow");
+                return;
+            }
+
+            EditorGUILayout.LabelField("Ellis Wormhole & Portal Interior", EditorStyles.boldLabel);
+            ed.ShaderProperty(FindProperty("_WormholeSkybox", props), "Destination Skybox (Universe B)");
+            ed.ShaderProperty(FindProperty("_SkyboxBrightness", props), "Destination Exposure");
+            ed.ShaderProperty(FindProperty("_InnerRefraction", props), "Portal FOV Scale (1 = Exact GR)");
+            ed.ShaderProperty(FindProperty("_WormholeDepth", props), "Interior Traversal Depth");
+            ed.ShaderProperty(FindProperty("_EdgeBlendWidth", props), "Throat Rim Anti-Aliasing");
+            ed.ShaderProperty(FindProperty("_TimeDilationShift", props), "Throat Time-Dilation Shift");
+            ed.ShaderProperty(FindProperty("_BeamingIntensity", props), "Time-Dilation Beaming");
+        }
+
+        private static void DrawEnvironmentSection(MaterialEditor ed, MaterialProperty[] props, Material targetMat)
+        {
+            EditorGUILayout.Space(6);
+            EditorGUILayout.LabelField("Environment Reflection Fallback", EditorStyles.boldLabel);
+            MaterialProperty useManual = FindProperty("_UseManualProbe", props, false);
+            if (useManual != null)
+            {
+                ed.ShaderProperty(useManual, "Override Unity Reflection Probe");
+            }
+
+            bool showCubemap = (useManual == null) || (targetMat.GetFloat("_UseManualProbe") > 0.5f);
+            if (showCubemap)
+            {
+                ed.ShaderProperty(FindProperty("_ManualEnvironmentMap", props), "Environment Cubemap (Universe A)");
+            }
+        }
+
+        private void DrawGeodesicLutSection(MaterialEditor ed, MaterialProperty[] props, Material targetMat, MetricType metric)
+        {
+            EditorGUILayout.Space(6);
+            EditorGUILayout.LabelField("Ray-Traced Geodesic Solver", EditorStyles.boldLabel);
+            MaterialProperty useLut = FindProperty("_UseGeodesicLUT", props);
+            ed.ShaderProperty(useLut, "Use Ray-Traced Geodesic LUT");
+
+            if (useLut.floatValue <= 0.5f)
+            {
+                ed.ShaderProperty(FindProperty("_DistortionPower", props), "Analytic Falloff Exponent");
                 if (metric == MetricType.BlackHole_Schwarzschild)
                 {
-                    targetMat.EnableKeyword("_ANALYTICMETRIC_BLACKHOLE");
-                    targetMat.DisableKeyword("_ANALYTICMETRIC_WORMHOLE");
+                    ed.ShaderProperty(FindProperty("_HorizonLensingLimit", props), "Analytic Horizon Tightness");
                 }
                 else
                 {
-                    targetMat.DisableKeyword("_ANALYTICMETRIC_BLACKHOLE");
-                    targetMat.EnableKeyword("_ANALYTICMETRIC_WORMHOLE");
+                    ed.ShaderProperty(FindProperty("_InnerCurvePower", props), "Analytic Inner Ring Power");
                 }
-                EditorUtility.SetDirty(targetMat);
+                return;
             }
 
-            // 2. Shared Core Settings
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Core Lensing Settings", EditorStyles.boldLabel);
-            materialEditor.ShaderProperty(realRadius, "Event Horizon / Throat Radius");
-            materialEditor.ShaderProperty(distortionStrength, "Lensing Strength");
-            materialEditor.ShaderProperty(distortionPower, "Lensing Falloff");
-            materialEditor.ShaderProperty(screenBorderBlend, "Screen Border Blend Width");
-            materialEditor.ShaderProperty(outerEdgeBlend, "Outer Mesh Edge Blend Width");
-            materialEditor.ShaderProperty(maxRings, "Max Light Repeats (Rings)");
+            ed.ShaderProperty(FindProperty("_GeodesicLUT", props), "Baked Geodesic LUT");
+            MaterialProperty lutMaxDist = FindProperty("_LUTMaxDistance", props);
+            ed.ShaderProperty(lutMaxDist, "LUT Radial Extent (x Rs)");
 
-            // 3. Shared Relativistic Physics
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Relativistic Physics Settings", EditorStyles.boldLabel);
-            materialEditor.ShaderProperty(speedOfLight, "Speed of Light (c)");
-            materialEditor.ShaderProperty(rotationVelocity, "Rotation Velocity");
-            materialEditor.ShaderProperty(beamingIntensity, "Relativistic Beaming Intensity");
-
-            // 4. Type-Specific Parameters
-            if (metric == MetricType.BlackHole_Schwarzschild)
+            showBakerFoldout = EditorGUILayout.Foldout(showBakerFoldout, "Advanced RK4 Geodesic LUT Baker", true);
+            if (showBakerFoldout)
             {
-                EditorGUILayout.Space();
-                EditorGUILayout.LabelField("Black Hole Settings", EditorStyles.boldLabel);
-                materialEditor.ShaderProperty(fringeWidth, "Fringe Width");
-                materialEditor.ShaderProperty(fringeStrength, "Fringe Strength");
-                materialEditor.ShaderProperty(horizonLensingLimit, "Horizon Lensing Limit");
+                DrawLutBakerBox(props, targetMat, metric, lutMaxDist.floatValue);
             }
-            else
-            {
-                EditorGUILayout.Space();
-                EditorGUILayout.LabelField("Wormhole Settings", EditorStyles.boldLabel);
-                materialEditor.ShaderProperty(wormholeSkybox, "Wormhole Skybox (Universe B)");
-                materialEditor.ShaderProperty(skyboxBrightness, "Skybox Brightness");
-                materialEditor.ShaderProperty(innerRefraction, "Inner Refraction (Analytic)");
-                materialEditor.ShaderProperty(innerCurvePower, "Inner Curve Power (Analytic)");
-                materialEditor.ShaderProperty(edgeBlendWidth, "Edge Blend Width");
-                materialEditor.ShaderProperty(timeDilationShift, "Time Dilation Shift (Doppler)");
-                materialEditor.ShaderProperty(wormholeDepth, "Wormhole Depth");
-            }
+        }
 
-            // 5. Environment Fallbacks
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Environment Fallbacks", EditorStyles.boldLabel);
-            if (useManualProbe != null)
-            {
-                materialEditor.ShaderProperty(useManualProbe, "Use Manual Environment Map");
-            }
-            materialEditor.ShaderProperty(manualEnvironmentMap, "Manual Environment Map");
+        private static void DrawLutBakerBox(MaterialProperty[] props, Material targetMat, MetricType metric, float maxDist)
+        {
+            MaterialProperty resProp = FindProperty("_BakerResolution", props);
+            MaterialProperty stepsProp = FindProperty("_BakerMaxSteps", props);
+            MaterialProperty stepSizeProp = FindProperty("_BakerStepSize", props);
 
-
-            // 6. Geodesic Baking (with parameter persistence)
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Geodesic LUT Baker", EditorStyles.boldLabel);
-            materialEditor.ShaderProperty(useGeodesicLUT, "Use Geodesic LUT");
-            materialEditor.ShaderProperty(geodesicLUT, "Geodesic LUT Texture");
-            materialEditor.ShaderProperty(lutMaxDistance, "LUT Max Distance");
-
-            // Fetch persisted baker fields
-            MaterialProperty bakerResProp = FindProperty("_BakerResolution", properties);
-            MaterialProperty bakerMaxStepsProp = FindProperty("_BakerMaxSteps", properties);
-            MaterialProperty bakerStepSizeProp = FindProperty("_BakerStepSize", properties);
-
-            int resolution = (int)bakerResProp.floatValue;
-            float maxDistance = lutMaxDistance.floatValue; // Directly synced with LUT Max Distance shader property!
-            float throatRadius = 1.0f; // Scale-invariant integration unit (Rs = 1.0)
-            int maxSteps = (int)bakerMaxStepsProp.floatValue;
-            float stepSize = bakerStepSizeProp.floatValue;
-
-            // Ensure sensible defaults if properties are unitialized (0)
-            if (resolution <= 0) resolution = 512;
-            if (maxDistance <= 0.0f) maxDistance = 10.0f;
-            if (maxSteps <= 0) maxSteps = 10000;
-            if (stepSize <= 0.0f) stepSize = 0.005f;
+            int res = Mathf.Max((int)resProp.floatValue, 256);
+            int maxSteps = Mathf.Max((int)stepsProp.floatValue, 4000);
+            float stepSize = (stepSizeProp.floatValue > 0f) ? stepSizeProp.floatValue : 0.004f;
 
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("Baker Parameters (Saved in Material)", EditorStyles.miniBoldLabel);
-            
             EditorGUI.BeginChangeCheck();
-            resolution = EditorGUILayout.IntField("Baker Resolution", resolution);
-            maxSteps = EditorGUILayout.IntField("Baker Max Steps", maxSteps);
-            stepSize = EditorGUILayout.FloatField("Baker Step Size", stepSize);
-            
+            res = EditorGUILayout.IntPopup("LUT Resolution", res, new[] { "256", "512", "1024", "2048" }, new[] { 256, 512, 1024, 2048 });
+            maxSteps = EditorGUILayout.IntField("RK4 Max Integration Steps", maxSteps);
+            stepSize = EditorGUILayout.FloatField("RK4 Step Size (rad)", stepSize);
             if (EditorGUI.EndChangeCheck())
             {
-                bakerResProp.floatValue = resolution;
-                bakerMaxStepsProp.floatValue = maxSteps;
-                bakerStepSizeProp.floatValue = stepSize;
+                resProp.floatValue = res;
+                stepsProp.floatValue = maxSteps;
+                stepSizeProp.floatValue = stepSize;
             }
 
-            if (GUILayout.Button("Bake and Assign LUT", GUILayout.Height(30)))
+            if (GUILayout.Button("Bake & Assign 16-bit Geodesic LUT", GUILayout.Height(26)))
             {
-                BakeLUT(targetMat, metric, resolution, maxDistance, throatRadius, maxSteps, stepSize);
+                LutBakeSettings cfg = new LutBakeSettings(metric, res, maxDist, maxSteps, stepSize);
+                GeodesicLutBaker.BakeAndAssign(targetMat, cfg);
                 GUIUtility.ExitGUI();
             }
             EditorGUILayout.EndVertical();
         }
 
-        private void BakeLUT(Material targetMat, MetricType metric, int resolution, float maxDistance, float throatRadius, int maxSteps, float stepSize)
+        private void DrawPairedSingularitySection(MaterialEditor ed, MaterialProperty[] props, Material targetMat)
         {
-            Texture2D lut = new Texture2D(resolution, resolution, TextureFormat.RGHalf, false);
-            lut.filterMode = FilterMode.Bilinear;
-            lut.wrapMode = TextureWrapMode.Clamp;
-
-            Color[] pixels = new Color[resolution * resolution];
-
-            for (int y = 0; y < resolution; y++)
+            EditorGUILayout.Space(6);
+            showPairingFoldout = EditorGUILayout.Foldout(showPairingFoldout, "Paired Singularity Mutual Lensing (Optional)", true);
+            if (!showPairingFoldout)
             {
-                float v = (float)y / (resolution - 1);
-                float theta_initial = v * Mathf.PI; 
-                
-                EditorUtility.DisplayProgressBar("Baking Geodesic LUT", $"Row {y}/{resolution}", (float)y / resolution);
-
-                for (int x = 0; x < resolution; x++)
-                {
-                    float u = (float)x / (resolution - 1);
-                    float u_sq = u * u; // Allocate more resolution to the volatile area near the horizon
-                    float r_initial = Mathf.Lerp(throatRadius * 1.001f, maxDistance, u_sq);
-
-                    Vector2 result;
-                    if (metric == MetricType.BlackHole_Schwarzschild)
-                    {
-                        result = ComputeSchwarzschildDeflection(r_initial, theta_initial, throatRadius, maxDistance, maxSteps, stepSize);
-                    }
-                    else
-                    {
-                        result = ComputeEllisWormholeDeflection(r_initial, theta_initial, throatRadius, maxDistance, maxSteps, stepSize);
-                    }
-                    
-                    pixels[y * resolution + x] = new Color(result.x, result.y, 0, 1);
-                }
+                return;
             }
 
-            lut.SetPixels(pixels);
-            lut.Apply();
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            ed.ShaderProperty(FindProperty("_OtherSingularityType", props), "Paired Singularity Type");
+            ed.ShaderProperty(FindProperty("_OtherSingularityPos", props), "Paired World Position");
+            ed.ShaderProperty(FindProperty("_OtherSingularityRadius", props), "Paired Apparent Radius");
 
-            byte[] exrBytes = lut.EncodeToEXR(Texture2D.EXRFlags.CompressZIP);
-            string filename = metric == MetricType.BlackHole_Schwarzschild ? "BlackHoleGeodesicLUT" : "WormholeGeodesicLUT";
-            
-            string shaderPath = AssetDatabase.GetAssetPath(targetMat.shader);
-            string shaderDir = Path.GetDirectoryName(shaderPath);
-            if (string.IsNullOrEmpty(shaderDir)) shaderDir = "Assets";
-            
-            string lutDir = Path.Combine(shaderDir, "LUTs");
-            if (!Directory.Exists(lutDir))
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("Sync Paired Singularity From Scene"))
             {
-                Directory.CreateDirectory(lutDir);
+                SingularityInspectorSections.SyncPairedSingularityFromScene(targetMat);
             }
-            
-            string fullPath = Path.Combine(lutDir, filename + ".exr");
-
-            File.WriteAllBytes(fullPath, exrBytes);
-            AssetDatabase.Refresh();
-            
-            TextureImporter importer = AssetImporter.GetAtPath(fullPath) as TextureImporter;
-            if (importer != null)
+            if (GUILayout.Button("Clear"))
             {
-                importer.sRGBTexture = false;
-                importer.mipmapEnabled = false;
-                importer.textureCompression = TextureImporterCompression.Uncompressed;
-                importer.wrapMode = TextureWrapMode.Clamp;
-                importer.filterMode = FilterMode.Bilinear;
-                importer.SaveAndReimport();
+                SingularityInspectorSections.ClearPairedSingularity(targetMat);
             }
-            
-            Texture2D loadedTex = AssetDatabase.LoadAssetAtPath<Texture2D>(fullPath);
-            if (loadedTex != null && targetMat.HasProperty("_GeodesicLUT"))
-            {
-                targetMat.SetTexture("_GeodesicLUT", loadedTex);
-                EditorUtility.SetDirty(targetMat);
-            }
-            
-            Debug.Log($"Geodesic LUT saved successfully to {fullPath} and assigned to Material.");
-            EditorUtility.ClearProgressBar();
-            Object.DestroyImmediate(lut);
-        }
-
-        // Shared helper for calculating the flat-space asymptotic correction
-        private float GetAsymptoticCorrection(float b, float rFinal)
-        {
-            return Mathf.Asin(Mathf.Clamp01(b / rFinal));
-        }
-
-        private Vector2 ComputeSchwarzschildDeflection(float r0, float theta0, float Rs, float maxDistance, int maxSteps, float stepSize)
-        {
-            if (Mathf.Sin(theta0) < 0.0001f)
-            {
-                if (Mathf.Cos(theta0) > 0) return new Vector2(0.0f, 0.0f); // Event Horizon (0.0)
-                return new Vector2(0.0f, 0.5f); // Escape (0.5)
-            }
-
-            float u = 1.0f / r0;
-            float v = u * (1.0f / Mathf.Tan(theta0)) * Mathf.Sqrt(Mathf.Max(0.0f, 1.0f - Rs * u));
-            
-            float b = (r0 * Mathf.Sin(theta0)) / Mathf.Sqrt(Mathf.Max(0.0001f, 1.0f - Rs / r0));
-            float dphi = stepSize;
-            float totalPhi = 0.0f;
-
-            for (int i = 0; i < maxSteps; i++)
-            {
-                float k1_u = v;
-                float k1_v = 1.5f * Rs * u * u - u;
-                
-                float u2 = u + 0.5f * dphi * k1_u;
-                float v2 = v + 0.5f * dphi * k1_v;
-                float k2_u = v2;
-                float k2_v = 1.5f * Rs * u2 * u2 - u2;
-                
-                float u3 = u + 0.5f * dphi * k2_u;
-                float v3 = v + 0.5f * dphi * k2_v;
-                float k3_u = v3;
-                float k3_v = 1.5f * Rs * u3 * u3 - u3;
-                
-                float u4 = u + dphi * k3_u;
-                float v4 = v + dphi * k3_v;
-                float k4_u = v4;
-                float k4_v = 1.5f * Rs * u4 * u4 - u4;
-                
-                u += (dphi / 6.0f) * (k1_u + 2.0f * k2_u + 2.0f * k3_u + k4_u);
-                v += (dphi / 6.0f) * (k1_v + 2.0f * k2_v + 2.0f * k3_v + k4_v);
-                
-                totalPhi += dphi;
-                
-                if (float.IsNaN(u) || float.IsInfinity(u)) return new Vector2(totalPhi, 0.0f); // Singularity/numerical instability
-                if (u > 1.0f / Rs) return new Vector2(totalPhi, 0.0f); // Event Horizon (0.0)
-                if (u < 1.0f / maxDistance)
-                {
-                    totalPhi += GetAsymptoticCorrection(b, 1.0f / u);
-                    float flatSpacePhi_esc = Mathf.PI - theta0;
-                    return new Vector2(totalPhi - flatSpacePhi_esc, 0.5f); // Escaped to Universe A (0.5)
-                }
-            }
-            
-            // If we exceeded maxSteps without escaping, treat as Event Horizon (0.0)
-            return new Vector2(totalPhi, 0.0f);
-        }
-
-        private Vector2 ComputeEllisWormholeDeflection(float r0, float theta0, float b0, float maxDistance, int maxSteps, float stepSize)
-        {
-            float b = r0 * Mathf.Sin(theta0);
-            
-            if (b < 0.0001f) 
-            {
-                if (Mathf.Cos(theta0) > 0) return new Vector2(0.0f, 1.0f); // Universe B (1.0)
-                return new Vector2(0.0f, 0.5f); // Universe A (0.5)
-            }
-
-            float l = Mathf.Sqrt(Mathf.Max(0.0f, r0 * r0 - b0 * b0));
-            
-            float vl = -Mathf.Cos(theta0); 
-            float phi = 0.0f;
-            float dlambda = stepSize;
-            
-            for (int i = 0; i < maxSteps; i++)
-            {
-                float r_sq = b0 * b0 + l * l;
-                
-                float dl = vl * dlambda;
-                float dvl = (l * b * b) / (r_sq * r_sq) * dlambda;
-                float dphi = b / r_sq * dlambda;
-                
-                l += dl;
-                vl += dvl;
-                phi += dphi;
-                
-                if (l > maxDistance)
-                {
-                    float r_final = Mathf.Sqrt(b0 * b0 + l * l);
-                    phi += GetAsymptoticCorrection(b, r_final);
-                    float flatSpacePhi = Mathf.PI - theta0;
-                    return new Vector2(phi - flatSpacePhi, 0.5f); // Bounced to Universe A (0.5)
-                }
-                if (l < -maxDistance)
-                {
-                    float r_final = Mathf.Sqrt(b0 * b0 + l * l);
-                    phi += GetAsymptoticCorrection(b, r_final);
-                    return new Vector2(phi - Mathf.PI, 1.0f); // Crossed to Universe B (1.0)
-                }
-            }
-            
-            if (l >= 0)
-            {
-                float flatSpacePhi = Mathf.PI - theta0;
-                return new Vector2(phi - flatSpacePhi, 0.5f); // Timeout in Universe A (0.5)
-            }
-            else
-            {
-                return new Vector2(phi - Mathf.PI, 1.0f); // Timeout in Universe B (1.0)
-            }
+            EditorGUILayout.EndHorizontal();
+            EditorGUILayout.EndVertical();
         }
     }
 }
