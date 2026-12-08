@@ -59,14 +59,13 @@ inline half4 ShadeBlackHole(
     float thetaLensed = theta - deflection;
     float3 rayLensed = inDir * cos(thetaLensed) + perp * sin(thetaLensed);
 
-    float grabFade = saturate((distToCenter - effRs * 1.35) / max(effRs * 0.55, 1e-4));
     LensingSampleInput sampleCtx;
     sampleCtx.eyePos = eyePos;
     sampleCtx.rayDir = rayDir;
     sampleCtx.lensedRay = rayLensed;
     sampleCtx.distToCenter = distToCenter;
     sampleCtx.meshRadius = meshRadius;
-    sampleCtx.grabFade = grabFade;
+    sampleCtx.grabFade = 1.0;
     half3 col = SampleUniverseA(sampleCtx);
 
     float rawDoppler = ComputeBlackHoleRingDoppler(theta, thetaH, perp, inDir, distToCenter, effRs);
@@ -211,17 +210,7 @@ half4 frag(v2f i) : SV_Target
     float meshRadius = GetMeshRadius();
     float safeMeshRadius = GetSafeMeshRadius();
 
-    float3 normalWorld = normalize(i.normalWorld);
     float3 rayDir = normalize(i.worldPos - eyePos);
-
-    if (distToCenter > meshRadius)
-    {
-        if (dot(normalWorld, rayDir) > 0.0) discard;
-    }
-    else
-    {
-        if (dot(normalWorld, rayDir) < 0.0) discard;
-    }
 
     float3 centerToEyeDir = (distToCenter > 1e-4) ? (centerToEye / distToCenter) : float3(0.0, 0.0, -1.0);
     float baseRs = meshRadius * saturate(_RealRadius / 0.5);

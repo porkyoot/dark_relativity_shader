@@ -66,7 +66,7 @@ Shader "DarkRelativity/Singularity (Quest)"
             Tags { "LightMode" = "Always" }
 
             ZWrite Off
-            Cull Off
+            Cull Front
             Blend SrcAlpha OneMinusSrcAlpha
 
             CGPROGRAM

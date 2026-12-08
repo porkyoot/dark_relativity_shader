@@ -72,7 +72,7 @@ Shader "DarkRelativity/Singularity"
             Tags { "LightMode" = "Always" }
 
             ZWrite Off
-            Cull Off
+            Cull Front
             Blend SrcAlpha OneMinusSrcAlpha
 
             CGPROGRAM

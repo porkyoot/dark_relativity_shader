@@ -141,33 +141,22 @@ Shader "DarkRelativity/AccretionDisk"
 
                 float seamWidth = lerp(_SeamBlend, 0.26, wingMask);
                 float backWeight = smoothstep(-seamWidth, seamWidth, signedDepth);
+                float outsideCavityMask = smoothstep(approxRs * 1.45, approxRs * 2.55, eyeDist);
                 float finalAlpha = baseAlpha;
 
             #if defined(_DISKPASS_BACKGROUNDONLY)
-                // Extend background pass slightly under the lateral wing seam inside the lensing sphere so lensed rays never hit an empty gap
+                // Extend background pass under the lateral wing seam, and expand to full 360 deg inside the cavity
+                // so Singularity.shader's GrabPass gravitationally lenses the entire disk inside the escape window
                 float backWingBoost = smoothstep(-0.42, 0.05, signedDepth) * wingMask;
-                finalAlpha = baseAlpha * max(backWeight, backWingBoost);
+                float insideCavityFull = 1.0 - outsideCavityMask;
+                finalAlpha = baseAlpha * max(max(backWeight, backWingBoost), insideCavityFull);
             #elif defined(_DISKPASS_FOREGROUNDONLY)
-                // Exact Porter-Duff Over complement outside the lensing sphere so Back + Front composite as a single seamless plane
+                // Exact Porter-Duff Over complement outside the lensing sphere so Back + Front composite as a single seamless plane;
+                // fade out inside the cavity (< 2.5 Rs) so the unlensed foreground pass never cuts across the interior shadow
                 float backAlpha = baseAlpha * backWeight;
                 float complementAlpha = (baseAlpha * (1.0 - backWeight)) / max(1.0 - backAlpha, 1e-4);
-                // Once the camera enters the inner cavity (< 2.5 Rs), the disk is no longer in front of the black hole;
-                // fade out the unlensed foreground pass so it never cuts undeformed across the interior shadow or escape window
-                float outsideCavityMask = smoothstep(approxRs * 1.45, approxRs * 2.55, eyeDist);
                 finalAlpha = complementAlpha * outsideCavityMask;
             #endif
-
-                // Inside the photon sphere, enforce the Schwarzschild escape cone so no unlensed disk light leaks into the black shadow
-                if (eyeDist < approxRs * 1.75)
-                {
-                    float3 rayDir = normalize(i.worldPos - eyePos);
-                    float cosTheta = clamp(dot(rayDir, viewToCenter), -1.0, 1.0);
-                    float theta = acos(cosTheta);
-                    float thetaH = acos(clamp(ComputeBlackHoleHorizonCos(eyeDist, approxRs), -1.0, 1.0));
-                    float escapeMask = smoothstep(thetaH, thetaH + 0.06, theta);
-                    float interiorBlend = 1.0 - smoothstep(approxRs * 1.35, approxRs * 1.75, eyeDist);
-                    finalAlpha *= lerp(1.0, escapeMask, interiorBlend);
-                }
 
                 if (finalAlpha <= 0.001)
                 {
