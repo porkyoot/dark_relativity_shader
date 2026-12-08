@@ -1,0 +1,11 @@
+{
+  "name": "is.pig.dark-relativity",
+  "displayName": "Etoile: DarkRelativity (BlackHole & WormHole Shaders)",
+  "version": "1.0.0",
+  "unity": "2022.3",
+  "description": "Personal gravitational lensing, black hole, and wormhole shaders, prefabs, and Udon scripts for VRChat.",
+  "author": {
+    "name": "etoile"
+  },
+  "vpmDependencies": {}
+}

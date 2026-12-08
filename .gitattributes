@@ -1,0 +1,16 @@
+* text=auto eol=lf
+*.mat merge=unityyamlmerge eol=lf
+*.anim merge=unityyamlmerge eol=lf
+*.unity merge=unityyamlmerge eol=lf
+*.prefab merge=unityyamlmerge eol=lf
+*.controller merge=unityyamlmerge eol=lf
+*.asset merge=unityyamlmerge eol=lf
+*.meta text eol=lf
+*.json text eol=lf
+*.blend binary
+*.fbx binary
+*.png binary
+*.jpg binary
+*.wav binary
+*.mp3 binary
+*.ogg binary

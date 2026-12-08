@@ -1,1 +1,82 @@
 *.meta
+Sources~/
+
+# >>> garde-fou managed >>>
+# OS & Editors
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Garde-fou & Coverage
+.garde-fou-cache/
+lcov.info
+coverage/
+*.profraw
+*.profdata
+mutants.out*/
+reports/mutation/
+.stryker-tmp/
+StrykerOutput/
+.mutmut-cache
+build/reports/pitest/
+gremlins-report.json
+infection-report.json
+infection*.log
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# C# / .NET
+bin/
+obj/
+*.user
+
+# Unity
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.userprefs
+*.pidb
+*.booproj
+*.pdb
+*.mdb
+mono_crash.*
+sysinfo.txt
+.vs/
+
+# VRChat
+/[Aa]ssets/VRCQuestToolsOutput*
+/[Aa]ssets/com.vrcfury.temp*
+/[Aa]ssets/_VRCFury*
+/[Pp]ackages/com.vrcfury.temp*
+ClientSimStorage/
+.audiolink_pipeline/
+
+# 3D Authoring Backups
+*.blend1
+*.blend2
+*.blend3
+*.blend@
+*_autosave_*.spp
+*.spp.bak
+*.fbm/
+# <<< garde-fou managed <<<
