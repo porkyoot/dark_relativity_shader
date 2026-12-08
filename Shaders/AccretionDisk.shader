@@ -103,13 +103,13 @@ Shader "DarkRelativity/AccretionDisk"
                 float outerMask = 1.0 - smoothstep(1.0 - _FadeWidth, 1.0, r);
                 float radialMask = innerMask * outerMask;
 
-                // Direct 1:1 planar UV mapping with rigid, precision-safe rotation (zero differential winding rings)
+                // Direct 1:1 planar UV mapping with counter-clockwise rigid, precision-safe rotation (zero differential winding rings)
                 float rigidAngle = frac(_Time.y * _RotationSpeed * 0.02) * DR_TWO_PI;
                 float sA = sin(rigidAngle);
                 float cA = cos(rigidAngle);
                 float2 sampleUV = float2(
-                    centered.x * cA - centered.y * sA,
-                    centered.x * sA + centered.y * cA
+                    centered.x * cA + centered.y * sA,
+                    -centered.x * sA + centered.y * cA
                 ) + 0.5;
 
                 half4 texCol = tex2D(_MainTex, sampleUV);
@@ -134,6 +134,8 @@ Shader "DarkRelativity/AccretionDisk"
                 // bridge the lateral wings inside the lensing field smoothly while keeping front/back strictly split across the shadow
                 float planeOuterWorld = max(GetMeshRadius() * (5.0 / 0.5), 1e-3);
                 float bhSphereRadius = planeOuterWorld * 0.48;
+                float approxRs = bhSphereRadius * 0.163;
+                float eyeDist = length(eyePos - center);
                 float inLensingField = 1.0 - smoothstep(bhSphereRadius * 0.72, bhSphereRadius * 1.02, fragDist);
                 float wingMask = smoothstep(bhSphereRadius * 0.38, bhSphereRadius * 0.62, lateralDist) * inLensingField;
 
@@ -149,19 +151,34 @@ Shader "DarkRelativity/AccretionDisk"
                 // Exact Porter-Duff Over complement outside the lensing sphere so Back + Front composite as a single seamless plane
                 float backAlpha = baseAlpha * backWeight;
                 float complementAlpha = (baseAlpha * (1.0 - backWeight)) / max(1.0 - backAlpha, 1e-4);
-                finalAlpha = complementAlpha;
+                // Once the camera enters the inner cavity (< 2.5 Rs), the disk is no longer in front of the black hole;
+                // fade out the unlensed foreground pass so it never cuts undeformed across the interior shadow or escape window
+                float outsideCavityMask = smoothstep(approxRs * 1.45, approxRs * 2.55, eyeDist);
+                finalAlpha = complementAlpha * outsideCavityMask;
             #endif
+
+                // Inside the photon sphere, enforce the Schwarzschild escape cone so no unlensed disk light leaks into the black shadow
+                if (eyeDist < approxRs * 1.75)
+                {
+                    float3 rayDir = normalize(i.worldPos - eyePos);
+                    float cosTheta = clamp(dot(rayDir, viewToCenter), -1.0, 1.0);
+                    float theta = acos(cosTheta);
+                    float thetaH = acos(clamp(ComputeBlackHoleHorizonCos(eyeDist, approxRs), -1.0, 1.0));
+                    float escapeMask = smoothstep(thetaH, thetaH + 0.06, theta);
+                    float interiorBlend = 1.0 - smoothstep(approxRs * 1.35, approxRs * 1.75, eyeDist);
+                    finalAlpha *= lerp(1.0, escapeMask, interiorBlend);
+                }
 
                 if (finalAlpha <= 0.001)
                 {
                     discard;
                 }
 
-                // Local orbital velocity tangent vector in world space around disk normal (local Y)
+                // Local orbital velocity tangent vector in world space around disk normal (counter-clockwise for +RotationSpeed)
                 float3 diskNormal = GetSpinAxisWorld();
                 float3 radialDir = centerToFrag / fragDist;
                 float spinSign = (_RotationSpeed >= 0.0) ? 1.0 : -1.0;
-                float3 tangentVelDir = normalize(cross(diskNormal, radialDir) + float3(1e-5, 0.0, 0.0)) * spinSign;
+                float3 tangentVelDir = normalize(cross(radialDir, diskNormal) + float3(1e-5, 0.0, 0.0)) * spinSign;
 
                 // Relativistic Doppler factor D = 1 / (gamma * (1 - beta * cosTheta))
                 float keplerProfile = pow(saturate(0.24 / max(r, 0.18)), 0.5);

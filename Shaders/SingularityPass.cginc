@@ -226,8 +226,12 @@ half4 frag(v2f i) : SV_Target
     float3 centerToEyeDir = (distToCenter > 1e-4) ? (centerToEye / distToCenter) : float3(0.0, 0.0, -1.0);
     float baseRs = meshRadius * saturate(_RealRadius / 0.5);
 
-    // Prevent a ReflectionProbe placed at the singularity origin (0,0,0) from baking the black interior
-    if (distToCenter < max(baseRs * 0.08, meshRadius * 0.005))
+    // Prevent a square 90-deg ReflectionProbe camera at the origin (0,0,0) from baking the black interior,
+    // while keeping player / Scene View cameras fully occluded even at the exact singularity center
+    bool isCubemapProbeCam = (abs(_ScreenParams.x - _ScreenParams.y) < 0.5)
+        && (abs(abs(unity_CameraProjection._m00) - 1.0) < 0.01)
+        && (abs(abs(unity_CameraProjection._m11) - 1.0) < 0.01);
+    if (isCubemapProbeCam && distToCenter < max(baseRs * 0.08, 0.05))
     {
         discard;
     }
