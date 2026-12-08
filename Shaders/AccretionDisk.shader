@@ -103,22 +103,6 @@ Shader "DarkRelativity/AccretionDisk"
                 float outerMask = 1.0 - smoothstep(1.0 - _FadeWidth, 1.0, r);
                 float radialMask = innerMask * outerMask;
 
-                // Direct 1:1 planar UV mapping with counter-clockwise rigid, precision-safe rotation (zero differential winding rings)
-                float rigidAngle = frac(_Time.y * _RotationSpeed * 0.02) * DR_TWO_PI;
-                float sA = sin(rigidAngle);
-                float cA = cos(rigidAngle);
-                float2 sampleUV = float2(
-                    centered.x * cA + centered.y * sA,
-                    -centered.x * sA + centered.y * cA
-                ) + 0.5;
-
-                half4 texCol = tex2D(_MainTex, sampleUV);
-                float baseAlpha = saturate((float)texCol.a * radialMask * (float)_Color.a);
-                if (baseAlpha <= 0.001)
-                {
-                    discard;
-                }
-
                 float3 center = GetCenterWorld();
                 float3 eyePos = GetEyePos();
                 float3 centerToFrag = i.worldPos - center;
@@ -130,31 +114,54 @@ Shader "DarkRelativity/AccretionDisk"
                 float depthWorld = dot(centerToFrag, viewToCenter);
                 float lateralDist = length(centerToFrag - viewToCenter * depthWorld);
 
-                // Parent BlackHole sphere radius is ~0.476x the plane outer radius (scale 0.21 * 5 = 1.05 vs sphere 0.50);
-                // bridge the lateral wings inside the lensing field smoothly while keeping front/back strictly split across the shadow
+                // Parent BlackHole sphere radius is ~0.48x the plane outer radius (scale 0.21 * 5 = 1.05 vs sphere 0.50)
                 float planeOuterWorld = max(GetMeshRadius() * (5.0 / 0.5), 1e-3);
                 float bhSphereRadius = planeOuterWorld * 0.48;
                 float approxRs = bhSphereRadius * 0.163;
                 float eyeDist = length(eyePos - center);
-                float inLensingField = 1.0 - smoothstep(bhSphereRadius * 0.72, bhSphereRadius * 1.02, fragDist);
-                float wingMask = smoothstep(bhSphereRadius * 0.38, bhSphereRadius * 0.62, lateralDist) * inLensingField;
+                float inLensingField = 1.0 - smoothstep(bhSphereRadius * 0.68, bhSphereRadius * 1.02, fragDist);
+                float wingMask = smoothstep(bhSphereRadius * 0.22, bhSphereRadius * 0.48, lateralDist) * inLensingField;
 
-                float seamWidth = lerp(_SeamBlend, 0.26, wingMask);
+                // Direct 1:1 planar UV mapping with counter-clockwise rigid, precision-safe rotation;
+                // on the foreground pass inside the lensing field, gently curve the inner limb outward as signedDepth -> 0
+                // so the front inner ring merges smoothly into the gravitationally magnified back Einstein arch
+                float2 uvCentered = centered;
+            #if defined(_DISKPASS_FOREGROUNDONLY)
+                float limbT = smoothstep(-0.68, 0.12, signedDepth) * inLensingField;
+                float innerWeight = 1.0 - smoothstep(0.20, 0.62, r);
+                uvCentered *= (1.0 - 0.18 * limbT * innerWeight);
+            #endif
+                float rigidAngle = frac(_Time.y * _RotationSpeed * 0.02) * DR_TWO_PI;
+                float sA = sin(rigidAngle);
+                float cA = cos(rigidAngle);
+                float2 sampleUV = float2(
+                    uvCentered.x * cA + uvCentered.y * sA,
+                    -uvCentered.x * sA + uvCentered.y * cA
+                ) + 0.5;
+
+                half4 texCol = tex2D(_MainTex, sampleUV);
+                float baseAlpha = saturate((float)texCol.a * radialMask * (float)_Color.a);
+                if (baseAlpha <= 0.001)
+                {
+                    discard;
+                }
+
+                float seamWidth = lerp(_SeamBlend, 0.36, inLensingField);
                 float backWeight = smoothstep(-seamWidth, seamWidth, signedDepth);
                 float outsideCavityMask = smoothstep(approxRs * 1.45, approxRs * 2.55, eyeDist);
                 float finalAlpha = baseAlpha;
 
             #if defined(_DISKPASS_BACKGROUNDONLY)
-                // Extend background pass under the lateral wing seam; fade out inside the cavity (< 2.5 Rs)
-                // where SingularityPass renders the full 360-degree analytic lensed accretion disk seamlessly
-                float backWingBoost = smoothstep(-0.42, 0.05, signedDepth) * wingMask;
+                // Extend background pass smoothly under the limb seam inside the lensing field so lensed rays never hit an empty gap
+                float backWingBoost = smoothstep(-0.48, 0.08, signedDepth) * wingMask;
                 finalAlpha = baseAlpha * max(backWeight, backWingBoost) * outsideCavityMask;
             #elif defined(_DISKPASS_FOREGROUNDONLY)
                 // Exact Porter-Duff Over complement outside the lensing sphere so Back + Front composite as a single seamless plane;
-                // fade out inside the cavity (< 2.5 Rs) so the unlensed foreground pass never cuts across the interior shadow
+                // fade smoothly across the inner limb inside the lensing field and fade out inside the cavity (< 2.5 Rs)
                 float backAlpha = baseAlpha * backWeight;
                 float complementAlpha = (baseAlpha * (1.0 - backWeight)) / max(1.0 - backAlpha, 1e-4);
-                finalAlpha = complementAlpha * outsideCavityMask;
+                float softLimbAlpha = baseAlpha * (1.0 - backWeight);
+                finalAlpha = lerp(complementAlpha, softLimbAlpha, inLensingField) * outsideCavityMask;
             #endif
 
                 if (finalAlpha <= 0.001)
