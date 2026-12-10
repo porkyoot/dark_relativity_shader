@@ -28,13 +28,6 @@ float _TimeDilationShift;
 float _WormholeDepth;
 float _EdgeBlendWidth;
 
-inline float2 MirrorGrabUV(float2 uv)
-{
-    float2 period = frac(uv * 0.5) * 2.0;
-    float2 tri = 1.0 - abs(period - 1.0);
-    return clamp(tri, 0.01, 0.99);
-}
-
 inline float ComputeCubemapValidity(half3 sampleCol, half3 avgA, half3 avgB)
 {
     half energy = dot(sampleCol + avgA + avgB, half3(1.0, 1.0, 1.0));
@@ -100,26 +93,24 @@ inline half3 SampleUniverseA(LensingSampleInput ctx)
     float4 grabProj = ComputeGrabScreenPos(clipPos);
     float2 grabUV = grabProj.xy / max(abs(clipPos.w), 1e-4);
 
-    // Smooth C-infinity stereographic-mirrored GrabPass fallback when the scene ReflectionProbe is unbaked/black
+    // Smooth C-infinity skybox SH fallback when the scene ReflectionProbe is unbaked/black
+    // (avoids screen-space frac/mirror seams and duplicated disk reflections)
     if (probeValid < 0.999)
     {
-        float2 clipXY = grabProj.xy - clipPos.w * 0.5;
-        float wFloor = projDist * 0.42;
-        float safeW = 0.5 * (clipPos.w + sqrt(clipPos.w * clipPos.w + wFloor * wFloor)) + wFloor * 0.12;
-        float2 stereoUV = (clipXY / max(safeW, 1e-3)) + 0.5;
-        half3 mirrorGrabCol = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_DarkRelativityGrab, MirrorGrabUV(stereoUV)).rgb;
-        probeCol = lerp(mirrorGrabCol, probeCol, (half)probeValid);
+        half3 shFallback = max(ShadeSH9(float4(ctx.lensedRay, 1.0)), half3(0.0, 0.0, 0.0));
+        probeCol = lerp(shFallback, probeCol, (half)probeValid);
     }
 
     col = probeCol;
     if (ctx.grabFade > 0.001)
     {
         float rayShift = saturate(length(ctx.lensedRay - ctx.rayDir) * 3.0);
-        float effBorder = clamp(_ScreenBorderBlendWidth * rayShift, 0.002, 0.48);
+        float baseBorder = clamp(_ScreenBorderBlendWidth * max(rayShift, 0.20), 0.04, 0.48);
+        float effBorder = lerp(baseBorder * 0.35, baseBorder, probeValid);
         float grabBlend = ComputeScreenGrabBlend(grabUV, clipPos.w, effBorder) * lerp(1.0, ctx.grabFade, rayShift);
         if (grabBlend > 0.001)
         {
-            half3 grabCol = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_DarkRelativityGrab, saturate(grabUV)).rgb;
+            half3 grabCol = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_DarkRelativityGrab, clamp(grabUV, 0.002, 0.998)).rgb;
             col = lerp(probeCol, grabCol, (half)grabBlend);
         }
     }

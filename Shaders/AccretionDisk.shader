@@ -118,25 +118,16 @@ Shader "DarkRelativity/AccretionDisk"
                 float planeOuterWorld = max(GetMeshRadius() * (5.0 / 0.5), 1e-3);
                 float bhSphereRadius = planeOuterWorld * 0.48;
                 float approxRs = bhSphereRadius * 0.163;
+                float shadowRadius = approxRs * 2.65;
                 float eyeDist = length(eyePos - center);
-                float inLensingField = 1.0 - smoothstep(bhSphereRadius * 0.68, bhSphereRadius * 1.02, fragDist);
-                float wingMask = smoothstep(bhSphereRadius * 0.22, bhSphereRadius * 0.48, lateralDist) * inLensingField;
 
-                // Direct 1:1 planar UV mapping with counter-clockwise rigid, precision-safe rotation;
-                // on the foreground pass inside the lensing field, gently curve the inner limb outward as signedDepth -> 0
-                // so the front inner ring merges smoothly into the gravitationally magnified back Einstein arch
-                float2 uvCentered = centered;
-            #if defined(_DISKPASS_FOREGROUNDONLY)
-                float limbT = smoothstep(-0.68, 0.12, signedDepth) * inLensingField;
-                float innerWeight = 1.0 - smoothstep(0.20, 0.62, r);
-                uvCentered *= (1.0 - 0.18 * limbT * innerWeight);
-            #endif
+                // Direct 1:1 planar UV mapping with counter-clockwise rigid, precision-safe rotation
                 float rigidAngle = frac(_Time.y * _RotationSpeed * 0.02) * DR_TWO_PI;
                 float sA = sin(rigidAngle);
                 float cA = cos(rigidAngle);
                 float2 sampleUV = float2(
-                    uvCentered.x * cA + uvCentered.y * sA,
-                    -uvCentered.x * sA + uvCentered.y * cA
+                    centered.x * cA + centered.y * sA,
+                    -centered.x * sA + centered.y * cA
                 ) + 0.5;
 
                 half4 texCol = tex2D(_MainTex, sampleUV);
@@ -146,22 +137,21 @@ Shader "DarkRelativity/AccretionDisk"
                     discard;
                 }
 
-                float seamWidth = lerp(_SeamBlend, 0.36, inLensingField);
-                float backWeight = smoothstep(-seamWidth, seamWidth, signedDepth);
+                // Only the foreground strip directly in front of the black shadow uses AccretionDisk_Front (Queue 3020).
+                // Everywhere else — including the tangential side wings — renders exclusively in AccretionDisk_Back (Queue 3000)
+                // so Singularity.shader lenses the entire outer/side disk in one continuous pass with zero double-rendering.
+                float seam = max(_SeamBlend, 0.02);
+                float shadowLateral = 1.0 - smoothstep(shadowRadius * 0.96, shadowRadius * 1.12, lateralDist);
+                float frontHalf = 1.0 - smoothstep(-seam, seam, signedDepth);
                 float outsideCavityMask = smoothstep(approxRs * 1.45, approxRs * 2.55, eyeDist);
+                float fgWeight = shadowLateral * frontHalf * outsideCavityMask;
                 float finalAlpha = baseAlpha;
 
             #if defined(_DISKPASS_BACKGROUNDONLY)
-                // Extend background pass smoothly under the limb seam inside the lensing field so lensed rays never hit an empty gap
-                float backWingBoost = smoothstep(-0.48, 0.08, signedDepth) * wingMask;
-                finalAlpha = baseAlpha * max(backWeight, backWingBoost) * outsideCavityMask;
+                finalAlpha = baseAlpha * (1.0 - fgWeight) * outsideCavityMask;
             #elif defined(_DISKPASS_FOREGROUNDONLY)
-                // Exact Porter-Duff Over complement outside the lensing sphere so Back + Front composite as a single seamless plane;
-                // fade smoothly across the inner limb inside the lensing field and fade out inside the cavity (< 2.5 Rs)
-                float backAlpha = baseAlpha * backWeight;
-                float complementAlpha = (baseAlpha * (1.0 - backWeight)) / max(1.0 - backAlpha, 1e-4);
-                float softLimbAlpha = baseAlpha * (1.0 - backWeight);
-                finalAlpha = lerp(complementAlpha, softLimbAlpha, inLensingField) * outsideCavityMask;
+                float backAlpha = baseAlpha * (1.0 - fgWeight);
+                finalAlpha = (baseAlpha * fgWeight) / max(1.0 - backAlpha, 1e-4);
             #endif
 
                 if (finalAlpha <= 0.001)
