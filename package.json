@@ -1,7 +1,7 @@
 {
   "name": "is.pig.dark-relativity",
   "displayName": "Etoile: DarkRelativity (BlackHole & WormHole Shaders)",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "unity": "2022.3",
   "description": "General & Special Relativity shaders, RK4 Geodesic LUT baker, relativistic accretion disk, prefabs, and Udon scripts for VRChat.",
   "author": {

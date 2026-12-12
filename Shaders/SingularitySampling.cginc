@@ -4,6 +4,7 @@
 #include "SingularityDoppler.cginc"
 
 #if SINGULARITY_HAS_GRABPASS
+#include "SingularityDepth.cginc"
 UNITY_DECLARE_SCREENSPACE_TEXTURE(_DarkRelativityGrab);
 #endif
 
@@ -80,46 +81,63 @@ struct LensingSampleInput
     float grabFade;
 };
 
+#if SINGULARITY_HAS_GRABPASS
+// Rejects GrabPass pixels of foreground occluders (avatar, cabin) that cannot be lensed from behind the hole
+inline float ComputeGrabOcclusionMask(LensingSampleInput ctx, float4 clipPos)
+{
+    // Without scene depth, occluders cannot be told apart from strongly lensed background: keep the grab
+    if (!HasSceneDepth())
+    {
+        return 1.0;
+    }
+
+    // Reference = horizon / throat radius (the lens mesh can be far larger than the hole itself)
+    float coreRadius = ctx.meshRadius * saturate(_RealRadius / 0.5);
+    float centerEyeDepth = -UnityObjectToViewPos(float3(0.0, 0.0, 0.0)).z;
+    return ComputeForegroundRejection(clipPos, centerEyeDepth, coreRadius);
+}
+
+inline half3 BlendScreenGrab(LensingSampleInput ctx, half3 probeCol, float probeValid)
+{
+    if (ctx.grabFade <= 0.001)
+    {
+        return probeCol;
+    }
+
+    float projDist = max((ctx.distToCenter <= ctx.meshRadius) ? (ctx.meshRadius * 4.0) : ctx.distToCenter, 0.25);
+    float4 clipPos = UnityWorldToClipPos(ctx.eyePos + ctx.lensedRay * projDist);
+    float2 grabUV = ComputeGrabScreenPos(clipPos).xy / max(abs(clipPos.w), 1e-4);
+
+    float rayShift = saturate(length(ctx.lensedRay - ctx.rayDir) * 3.0);
+    float baseBorder = clamp(_ScreenBorderBlendWidth * max(rayShift, 0.20), 0.04, 0.48);
+    float effBorder = lerp(baseBorder * 0.35, baseBorder, probeValid);
+    float grabBlend = ComputeScreenGrabBlend(grabUV, clipPos.w, effBorder) * lerp(1.0, ctx.grabFade, rayShift);
+    if (grabBlend <= 0.001)
+    {
+        return probeCol;
+    }
+
+    grabBlend *= ComputeGrabOcclusionMask(ctx, clipPos);
+    half3 grabCol = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_DarkRelativityGrab, clamp(grabUV, 0.002, 0.998)).rgb;
+    return lerp(probeCol, grabCol, (half)grabBlend);
+}
+#endif
+
 inline half3 SampleUniverseA(LensingSampleInput ctx)
 {
     float probeValid = 1.0;
-    half3 probeCol = SampleEnvironmentProbe(ctx.lensedRay, probeValid);
-    half3 col = probeCol;
-
-#if SINGULARITY_HAS_GRABPASS
-    float projDist = max((ctx.distToCenter <= ctx.meshRadius) ? (ctx.meshRadius * 4.0) : ctx.distToCenter, 0.25);
-    float3 projWorld = ctx.eyePos + ctx.lensedRay * projDist;
-    float4 clipPos = UnityWorldToClipPos(projWorld);
-    float4 grabProj = ComputeGrabScreenPos(clipPos);
-    float2 grabUV = grabProj.xy / max(abs(clipPos.w), 1e-4);
+    half3 col = SampleEnvironmentProbe(ctx.lensedRay, probeValid);
 
     // Smooth C-infinity skybox SH fallback when the scene ReflectionProbe is unbaked/black
     // (avoids screen-space frac/mirror seams and duplicated disk reflections)
     if (probeValid < 0.999)
     {
         half3 shFallback = max(ShadeSH9(float4(ctx.lensedRay, 1.0)), half3(0.0, 0.0, 0.0));
-        probeCol = lerp(shFallback, probeCol, (half)probeValid);
+        col = lerp(shFallback, col, (half)probeValid);
     }
 
-    col = probeCol;
-    if (ctx.grabFade > 0.001)
-    {
-        float rayShift = saturate(length(ctx.lensedRay - ctx.rayDir) * 3.0);
-        float baseBorder = clamp(_ScreenBorderBlendWidth * max(rayShift, 0.20), 0.04, 0.48);
-        float effBorder = lerp(baseBorder * 0.35, baseBorder, probeValid);
-        float grabBlend = ComputeScreenGrabBlend(grabUV, clipPos.w, effBorder) * lerp(1.0, ctx.grabFade, rayShift);
-        if (grabBlend > 0.001)
-        {
-            half3 grabCol = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_DarkRelativityGrab, clamp(grabUV, 0.002, 0.998)).rgb;
-            col = lerp(probeCol, grabCol, (half)grabBlend);
-        }
-    }
-#else
-    if (probeValid < 0.999)
-    {
-        half3 shFallback = max(ShadeSH9(float4(ctx.lensedRay, 1.0)), half3(0.0, 0.0, 0.0));
-        col = lerp(shFallback, probeCol, (half)probeValid);
-    }
+#if SINGULARITY_HAS_GRABPASS
+    col = BlendScreenGrab(ctx, col, probeValid);
 #endif
 
     return SamplePairedSingularity(
