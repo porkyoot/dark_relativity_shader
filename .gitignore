@@ -1,51 +1,8 @@
-Sources~/
-/AGENTS.md.meta
-/Taskfile.yml.meta
-/garde-fou.toml.meta
-/garde.lock.meta
-/lefthook.yml.meta
-/mise.toml.meta
+# ==============================================================================
+# Unity + VRChat + 3D + Garde-fou (.gitignore) — Canonical Standard
+# ==============================================================================
 
-# >>> garde-fou managed >>>
-# OS & Editors
-.DS_Store
-Thumbs.db
-*.swp
-*.swo
-*~
-.idea/
-.vscode/*
-!.vscode/extensions.json
-
-# Garde-fou & Coverage
-.garde-fou-cache/
-lcov.info
-coverage/
-*.profraw
-*.profdata
-mutants.out*/
-reports/mutation/
-.stryker-tmp/
-StrykerOutput/
-.mutmut-cache
-build/reports/pitest/
-gremlins-report.json
-infection-report.json
-infection*.log
-
-# Secrets & Environment
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-
-# C# / .NET
-bin/
-obj/
-*.user
-
-# Unity
+# Unity ephemeral directories & generated IDE files
 /[Ll]ibrary/
 /[Tt]emp/
 /[Oo]bj/
@@ -59,6 +16,7 @@ obj/
 *.unityproj
 *.sln
 *.suo
+*.user
 *.userprefs
 *.pidb
 *.booproj
@@ -68,7 +26,7 @@ mono_crash.*
 sysinfo.txt
 .vs/
 
-# VRChat
+# VRChat / VRCFury / NDMF / Quest temporary output
 /[Aa]ssets/VRCQuestToolsOutput*
 /[Aa]ssets/com.vrcfury.temp*
 /[Aa]ssets/_VRCFury*
@@ -76,7 +34,7 @@ sysinfo.txt
 ClientSimStorage/
 .audiolink_pipeline/
 
-# 3D Authoring Backups
+# 3D authoring backups & autosaves
 *.blend1
 *.blend2
 *.blend3
@@ -84,4 +42,8 @@ ClientSimStorage/
 *_autosave_*.spp
 *.spp.bak
 *.fbm/
-# <<< garde-fou managed <<<
+
+# Garde-fou cache
+.garde-fou-cache/
+.DS_Store
+Thumbs.db

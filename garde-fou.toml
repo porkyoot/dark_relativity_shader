@@ -1,10 +1,10 @@
-# Garde-fou configuration
+# Garde-fou configuration (Canonical 3D / Unity / VRChat Standard)
 schema_version = 1
 
 [project]
 name = "is-pig-dark-relativity"
 archetype = "asset-3d"
-languages = ["yaml", "toml", "csharp", "shaderlab"]
+languages = ["yaml", "toml", "markdown", "csharp", "shaderlab"]
 features = ["git-hooks", "task-runner"]
 frameworks = ["unity", "upm", "vrchat"]
 
@@ -30,6 +30,11 @@ remote_skills = true
 [scanners]
 secrets = "auto"
 vulns = "auto"
+
+[domains]
+max_asset_bytes = 67108864
+lfs_threshold_bytes = 1048576
+contenus_globs = ["content/**", "courses/**", "docs/**", "README.md"]
 
 [paths]
 ignore_paths = []

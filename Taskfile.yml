@@ -10,3 +10,15 @@ tasks:
     desc: Run fast incremental check on staged Git changes
     cmds:
       - garde check --staged --format agent
+  sync:alcom:
+    desc: Register project/addon in ALCOM and audit VPM manifest sync
+    cmds:
+      - task -d ~/3D/VRChat sync:alcom -- "{{.TASKFILE_DIR}}"
+  pkg:
+    desc: Build and validate a deterministic .unitypackage archive
+    cmds:
+      - task -d ~/3D/VRChat pkg -- "{{.TASKFILE_DIR}}"
+  test:unity:
+    desc: Run headless Unity CLI compile & validation tests
+    cmds:
+      - task -d ~/3D/VRChat test:unity -- "{{.TASKFILE_DIR}}" --mode compile
