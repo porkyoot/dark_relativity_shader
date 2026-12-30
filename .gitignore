@@ -51,3 +51,5 @@ Thumbs.db
 # Local CI/CD package & VPM Pages build outputs
 /dist/
 /_site/
+__pycache__/
+*.pyc
