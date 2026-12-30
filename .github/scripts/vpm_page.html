@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${display_name} — VCC / VPM Repository</title>
+  <style>
+    :root {
+      --bg: #070913;
+      --card: rgba(16, 20, 38, 0.88);
+      --border: rgba(124, 152, 255, 0.22);
+      --accent: #7c6cff;
+      --text: #eef2ff;
+      --muted: #a5b4d4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: var(--text);
+      background: radial-gradient(circle at 20% 10%, #171d3d 0%, var(--bg) 55%, #04050a 100%);
+      display: flex;
+      justify-content: center;
+      padding: 2.5rem 1.25rem;
+    }
+    main { max-width: 900px; width: 100%; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 2rem;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(12px);
+    }
+    .hero-img, .gif-img {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      display: block;
+      margin-bottom: 1.5rem;
+    }
+    h1 { margin: 0 0 0.5rem; font-size: 1.9rem; letter-spacing: -0.02em; }
+    p.lead { color: var(--muted); line-height: 1.6; margin: 0 0 1.5rem; }
+    .badges { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.5rem; }
+    .badge {
+      font-size: 0.82rem;
+      padding: 0.3rem 0.7rem;
+      border-radius: 999px;
+      background: rgba(124, 108, 255, 0.16);
+      border: 1px solid rgba(124, 108, 255, 0.35);
+      color: #d7d2ff;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.85rem; margin-bottom: 1.5rem; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.85rem 1.35rem;
+      border-radius: 10px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      font-size: 0.95rem;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #5243d6);
+      color: #fff;
+      box-shadow: 0 8px 24px rgba(124, 108, 255, 0.35);
+    }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .url-box {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      background: rgba(4, 6, 14, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.65rem 0.9rem;
+      margin-bottom: 1.5rem;
+    }
+    .url-box code {
+      flex: 1;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.88rem;
+      color: #ffd399;
+    }
+    footer { margin-top: 1.5rem; color: var(--muted); font-size: 0.85rem; text-align: center; }
+    footer a { color: #a7b8ff; }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="card">
+      ${hero_html}
+      <h1>${display_name}</h1>
+      <p class="lead">${description}</p>
+      <div class="badges">
+        <span class="badge">Package: ${pkg_name}</span>
+        <span class="badge">Version: v${version}</span>
+        <span class="badge">Unity ${unity_ver}+</span>
+        <span class="badge">PC &amp; Quest</span>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="${vcc_link}">Add to VCC / ALCOM</a>
+        <a class="btn btn-secondary" href="${upkg_href}">Download .unitypackage</a>
+        <a class="btn btn-secondary" href="${zip_href}">Download VPM .zip</a>
+      </div>
+      <div class="url-box">
+        <code id="vpm-url">${index_url}</code>
+        <button class="btn btn-secondary" type="button" onclick="copyUrl()">Copy URL</button>
+      </div>
+      ${gif_html}
+    </section>
+    <footer>
+      VPM Listing JSON: <a href="index.json">index.json</a> &middot;
+      Source: <a href="https://github.com/porkyoot/dark_relativity_shader">GitHub Repository</a>
+    </footer>
+  </main>
+  <script>
+    function copyUrl() {
+      const text = document.getElementById("vpm-url").textContent;
+      navigator.clipboard.writeText(text);
+    }
+  </script>
+</body>
+</html>

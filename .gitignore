@@ -47,3 +47,7 @@ ClientSimStorage/
 .garde-fou-cache/
 .DS_Store
 Thumbs.db
+
+# Local CI/CD package & VPM Pages build outputs
+/dist/
+/_site/

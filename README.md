@@ -1,0 +1,103 @@
+# DarkRelativity — BlackHole & WormHole Shaders for VRChat
+
+![DarkRelativity Hero — Schwarzschild Black Hole in Lil Starship v2](Documentation~/media/hero_blackhole.png)
+
+[![VPM Repo](https://img.shields.io/badge/VCC%20%2F%20ALCOM-Add%20VPM%20Repo-6c5ce7?style=for-the-badge)](https://porkyoot.github.io/dark_relativity_shader/)
+[![Unity 2022.3](https://img.shields.io/badge/Unity-2022.3%2B-000000?style=for-the-badge&logo=unity)](https://unity.com/)
+[![VRChat SDK3](https://img.shields.io/badge/VRChat-PC%20%26%20Quest-1f8ef1?style=for-the-badge)](https://creators.vrchat.com/)
+[![Latest Release](https://img.shields.io/github/v/release/porkyoot/dark_relativity_shader?style=for-the-badge&color=f39c12)](https://github.com/porkyoot/dark_relativity_shader/releases)
+
+**Real-time General & Special Relativity shaders, 16-bit RK4 Geodesic LUT baker, relativistic Doppler-beamed accretion disks, traversable wormholes, and UdonSharp scripts for VRChat worlds and avatars.**
+
+> All screenshots and animations below were captured live in Unity from the **Lil Starship v2** VRChat world.
+
+---
+
+## Live Motion Showcase
+
+| Relativistic Orbital Lensing & Spinning Disk | Lil Starship v2 Cabin Panoramic Window |
+| :---: | :---: |
+| ![Black Hole orbital gravitational lensing and spinning accretion disk](Documentation~/media/blackhole_orbit.gif) | ![View of the Black Hole from the Lil Starship v2 cabin window](Documentation~/media/starship_window.gif) |
+| *Real-time RK4 geodesic lensing, photon ring corona, and Doppler-beamed plasma* | *Depth-aware foreground occlusion through the Lil Starship v2 observation window* |
+
+---
+
+## Gallery — Lil Starship v2
+
+| Lil Starship v2 Cabin View | Grazing Accretion Disk |
+| :---: | :---: |
+| ![Lil Starship v2 cabin looking out at the Black Hole](Documentation~/media/starship_window.png) | ![Low-angle grazing view across the warped relativistic accretion disk](Documentation~/media/accretion_grazing.png) |
+
+### Ellis Drainhole Wormhole & Mutual Lensing
+
+![Traversable Ellis Wormhole refracting a destination skybox beside the Black Hole](Documentation~/media/wormhole_portal.png)
+
+---
+
+## Installation
+
+### Option 1 — VRChat Creator Companion (VCC) / ALCOM (Recommended)
+
+1. Open the **[DarkRelativity VPM Repository Page](https://porkyoot.github.io/dark_relativity_shader/)** and click **Add to VCC / ALCOM**, or add the listing URL directly in VCC / ALCOM Settings:
+
+   ```text
+   https://porkyoot.github.io/dark_relativity_shader/index.json
+   ```
+
+2. In your VRChat project, locate **Etoile: DarkRelativity (BlackHole & WormHole Shaders)** (`is.pig.dark-relativity`) and click **Install**.
+
+### Option 2 — `.unitypackage` Release
+
+1. Download the latest `is.pig.dark-relativity-*.unitypackage` from [GitHub Releases](https://github.com/porkyoot/dark_relativity_shader/releases).
+2. Drag and drop the `.unitypackage` into your Unity `2022.3` project (`Assets/is.pig.dark-relativity/`).
+
+---
+
+## Key Features
+
+- **Schwarzschild Black Hole & Ellis Wormhole (`DarkRelativity/Singularity`)**:
+  - Physically grounded **16-bit RK4 Geodesic LUT** ray deflection with analytic fallback.
+  - **Depth-aware `GrabPass`** foreground occlusion (`_DarkRelativityGrab`) so nearby ships, windows, and avatars sit cleanly in front of the singularity.
+  - **Photon ring corona**, multi-orbit Einstein rings, paired singularity mutual lensing, and **Single-Pass Instanced VR stereo** support.
+- **Quest / Mobile Variant (`DarkRelativity/Singularity_Quest`)**:
+  - Zero-`GrabPass` reflection-probe pipeline tailored for standalone Meta Quest worlds and avatars.
+- **Relativistic Accretion Disk (`DarkRelativity/AccretionDisk`)**:
+  - Planar front/back split lensing passes, rigid/differential rotation, and physical **Doppler beaming** (approaching blueshift / receding redshift).
+- **Special Relativity & Camera Aberration**:
+  - `DarkRelativity/SpecialRelativityObject` — Lorentz length contraction, **Terrell-Penrose optical rotation**, and relativistic beaming.
+  - `DarkRelativity/CameraRelativity` — smooth Einstein relativistic aberration and searchlight beaming driven by `CameraRelativityEffect.cs` / `PlayerRelativityUdon.cs`.
+- **Custom Editor & LUT Baker**:
+  - `SingularityShaderGUI` inspector with integrated `GeodesicLutBaker` to bake custom Schwarzschild and Wormhole geodesic LUTs right inside Unity.
+
+---
+
+## Package Contents
+
+| Asset / Folder | Purpose |
+| :--- | :--- |
+| `BlackHole.prefab` / `BlackHole_QUEST.prefab` | Drop-in Schwarzschild Black Hole with split accretion disk and lights (PC & Quest) |
+| `WormHole.prefab` / `WormHole_QUEST.prefab` | Drop-in traversable Ellis Wormhole portal with destination cubemap (PC & Quest) |
+| `DepthTextureEnabler.prefab` | Enables `_CameraDepthTexture` in VRChat worlds for crisp foreground occlusion |
+| `Reflexion_Probes/` | Preconfigured reflection probe & avatar ring prefabs for PC and Quest |
+| `Shaders/` | Singularity, Quest Singularity, AccretionDisk, SpecialRelativity, CameraRelativity, UdonSharp & Editor tools |
+| `Shaders/LUTs/` | Pre-baked 16-bit `BlackHoleGeodesicLUT.png` and `WormholeGeodesicLUT.png` |
+| `Materials/` & `Textures/` | Ready-to-use BlackHole, Wormhole, AccretionDisk, and SlowerSpeedOfLight materials |
+
+---
+
+## Quick Start in Unity
+
+1. Drag **`BlackHole.prefab`** or **`WormHole.prefab`** into your scene and scale to fit your world.
+2. Add **`DepthTextureEnabler.prefab`** to your world so Unity's camera renders `_CameraDepthTexture` for clean foreground object occlusion.
+3. For **Quest** builds, swap in **`BlackHole_QUEST.prefab`** / **`WormHole_QUEST.prefab`** paired with a baked Reflection Probe from `Reflexion_Probes/`.
+4. Tweak spin velocity, Doppler beaming, photon ring glow, or bake a new geodesic LUT directly from the material's custom **DarkRelativity** inspector.
+
+---
+
+## Automated Releases & VPM Distribution
+
+This repository uses GitHub Actions to:
+
+- Build and validate a deterministic **`.unitypackage`** and **VPM `.zip`** archive on every push and version tag (`v*`).
+- Publish release artifacts automatically to [GitHub Releases](https://github.com/porkyoot/dark_relativity_shader/releases).
+- Generate and deploy the **VCC / ALCOM VPM repository** (`index.json`, package zips, and landing page) to **GitHub Pages**.
