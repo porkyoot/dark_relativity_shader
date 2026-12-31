@@ -9,28 +9,33 @@
 
 **Real-time General & Special Relativity shaders, 16-bit RK4 Geodesic LUT baker, relativistic Doppler-beamed accretion disks, traversable wormholes, and UdonSharp scripts for VRChat worlds and avatars.**
 
-> All screenshots and animations below were captured live in Unity from the **Lil Starship v2** VRChat world.
+> Black Hole and cabin window captures were rendered live in Unity from the **Lil Starship v2** VRChat world. Wormhole and Relativistic SpaceShuttle captures were rendered from a showcase copy of the scene (`Lil Starship_DarkRelativity_Showcase.unity`) with `WormHole.prefab` and `DarkRelativity/SpecialRelativityObject` added.
 
 ---
 
 ## Live Motion Showcase
 
-| Relativistic Orbital Lensing & Spinning Disk | Lil Starship v2 Cabin Panoramic Window |
+| Black Hole Orbital Lensing (Lil Starship v2) | Cabin Panoramic Window (Lil Starship v2) |
 | :---: | :---: |
-| ![Black Hole orbital gravitational lensing and spinning accretion disk](Documentation~/media/blackhole_orbit.gif) | ![View of the Black Hole from the Lil Starship v2 cabin window](Documentation~/media/starship_window.gif) |
-| *Real-time RK4 geodesic lensing, photon ring corona, and Doppler-beamed plasma* | *Depth-aware foreground occlusion through the Lil Starship v2 observation window* |
+| ![Black Hole orbital gravitational lensing and spinning accretion disk](Documentation~/media/blackhole_orbit.gif) | ![View of the Black Hole through the Lil Starship v2 radial cabin window](Documentation~/media/starship_window.gif) |
+| *Real-time RK4 geodesic lensing, photon ring corona, and Doppler-beamed plasma* | *Depth-aware foreground occlusion through the Lil Starship v2 cabin window* |
+
+| Ellis Wormhole Flyby (Showcase Scene) | Relativistic SpaceShuttle 0c → 0.88c (Showcase Scene) |
+| :---: | :---: |
+| ![Traversable Ellis Wormhole flyby parallax beside the Black Hole](Documentation~/media/wormhole_flyby.gif) | ![SpaceShuttle accelerating to 0.88c with Lorentz contraction, Terrell-Penrose rotation, and Doppler redshift](Documentation~/media/relativistic_shuttle.gif) |
+| *Unobstructed Ellis throat refracting Universe B beside the Black Hole* | *Live Lorentz contraction, Terrell-Penrose optical rotation, and Doppler shift* |
 
 ---
 
-## Gallery — Lil Starship v2
+## Gallery
 
-| Lil Starship v2 Cabin View | Grazing Accretion Disk |
+| Lil Starship v2 Cabin Window | Grazing Accretion Disk |
 | :---: | :---: |
-| ![Lil Starship v2 cabin looking out at the Black Hole](Documentation~/media/starship_window.png) | ![Low-angle grazing view across the warped relativistic accretion disk](Documentation~/media/accretion_grazing.png) |
+| ![Lil Starship v2 cabin looking through the intact radial window at the Black Hole](Documentation~/media/starship_window.png) | ![Low-angle grazing view across the warped relativistic accretion disk](Documentation~/media/accretion_grazing.png) |
 
-### Ellis Drainhole Wormhole & Mutual Lensing
-
-![Traversable Ellis Wormhole refracting a destination skybox beside the Black Hole](Documentation~/media/wormhole_portal.png)
+| Ellis Wormhole & Black Hole (Showcase) | Relativistic SpaceShuttle at 0.78c (Showcase) |
+| :---: | :---: |
+| ![Ellis Wormhole portal refracting Universe B next to the Black Hole](Documentation~/media/wormhole_showcase.png) | ![SpaceShuttle at 0.78c showing Terrell-Penrose rotation and Doppler redshift in front of the Black Hole](Documentation~/media/relativistic_shuttle.png) |
 
 ---
 
