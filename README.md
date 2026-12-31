@@ -20,10 +20,10 @@
 | ![Black Hole orbital gravitational lensing and spinning accretion disk](Documentation~/media/blackhole_orbit.gif) | ![View of the Black Hole through the Lil Starship v2 radial cabin window](Documentation~/media/starship_window.gif) |
 | *Real-time RK4 geodesic lensing, photon ring corona, and Doppler-beamed plasma* | *Depth-aware foreground occlusion through the Lil Starship v2 cabin window* |
 
-| Ellis Wormhole Flyby (Showcase Scene) | Relativistic SpaceShuttle Orbit at 0.72c (Showcase Scene) |
+| Ellis Wormhole Flyby (Showcase Scene) | Parabolic Black Hole Slingshot (Showcase Scene) |
 | :---: | :---: |
-| ![Traversable Ellis Wormhole flyby parallax against the nebula](Documentation~/media/wormhole_flyby.gif) | ![SpaceShuttle orbiting at 0.72c with Doppler redshift receding and blueshift approaching](Documentation~/media/relativistic_shuttle.gif) |
-| *Unobstructed Ellis throat refracting Universe B with baked reflection probe* | *Forward-aligned relativistic loop showing redshift receding & blueshift approaching* |
+| ![Traversable Ellis Wormhole flyby parallax against the nebula](Documentation~/media/wormhole_flyby.gif) | ![SpaceShuttle on a parabolic gravitational slingshot orbit around the Black Hole showing gravitational lensing and Doppler shift](Documentation~/media/relativistic_shuttle.gif) |
+| *Unobstructed Ellis throat refracting Universe B with baked reflection probe* | *Parabolic slingshot around the Black Hole with real-time gravitational lensing & Doppler shift* |
 
 | Black Hole Interior Descent (Inside-Out) | Wormhole Throat Descent (Inside-Out) |
 | :---: | :---: |
@@ -38,9 +38,9 @@
 | :---: | :---: |
 | ![Lil Starship v2 cabin looking through the intact radial window at the Black Hole](Documentation~/media/starship_window.png) | ![Low-angle grazing view across the warped relativistic accretion disk](Documentation~/media/accretion_grazing.png) |
 
-| Ellis Wormhole Portal (Showcase) | Relativistic SpaceShuttle at 0.72c (Showcase) |
+| Ellis Wormhole Portal (Showcase) | Parabolic Slingshot & Lensing Duplication (Showcase) |
 | :---: | :---: |
-| ![Ellis Wormhole portal refracting Universe B against the cosmic nebula](Documentation~/media/wormhole_showcase.png) | ![SpaceShuttle approaching at 0.72c with relativistic blueshift in front of the Black Hole](Documentation~/media/relativistic_shuttle.png) |
+| ![Ellis Wormhole portal refracting Universe B against the cosmic nebula](Documentation~/media/wormhole_showcase.png) | ![SpaceShuttle on a parabolic slingshot around the Black Hole duplicated into primary and secondary Einstein-ring lensed images](Documentation~/media/relativistic_shuttle.png) |
 
 ---
 
