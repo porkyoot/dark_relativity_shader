@@ -20,10 +20,15 @@
 | ![Black Hole orbital gravitational lensing and spinning accretion disk](Documentation~/media/blackhole_orbit.gif) | ![View of the Black Hole through the Lil Starship v2 radial cabin window](Documentation~/media/starship_window.gif) |
 | *Real-time RK4 geodesic lensing, photon ring corona, and Doppler-beamed plasma* | *Depth-aware foreground occlusion through the Lil Starship v2 cabin window* |
 
-| Ellis Wormhole Flyby (Showcase Scene) | Relativistic SpaceShuttle 0c → 0.88c (Showcase Scene) |
+| Ellis Wormhole Flyby (Showcase Scene) | Relativistic SpaceShuttle Orbit at 0.72c (Showcase Scene) |
 | :---: | :---: |
-| ![Traversable Ellis Wormhole flyby parallax beside the Black Hole](Documentation~/media/wormhole_flyby.gif) | ![SpaceShuttle accelerating to 0.88c with Lorentz contraction, Terrell-Penrose rotation, and Doppler redshift](Documentation~/media/relativistic_shuttle.gif) |
-| *Unobstructed Ellis throat refracting Universe B beside the Black Hole* | *Live Lorentz contraction, Terrell-Penrose optical rotation, and Doppler shift* |
+| ![Traversable Ellis Wormhole flyby parallax against the nebula](Documentation~/media/wormhole_flyby.gif) | ![SpaceShuttle orbiting at 0.72c with Doppler redshift receding and blueshift approaching](Documentation~/media/relativistic_shuttle.gif) |
+| *Unobstructed Ellis throat refracting Universe B with baked reflection probe* | *Forward-aligned relativistic loop showing redshift receding & blueshift approaching* |
+
+| Black Hole Interior Descent (Inside-Out) | Wormhole Throat Descent (Inside-Out) |
+| :---: | :---: |
+| ![Descent into the Black Hole photon sphere looking left, right, and backward out](Documentation~/media/blackhole_descent.gif) | ![Descent through the Ellis Wormhole throat into Universe B looking left, right, and backward out](Documentation~/media/wormhole_descent.gif) |
+| *Diving inside the photon sphere, panning left/right, and looking 180° backward out* | *Crossing the Ellis throat into Universe B, panning left/right, and looking backward out* |
 
 ---
 
@@ -33,9 +38,9 @@
 | :---: | :---: |
 | ![Lil Starship v2 cabin looking through the intact radial window at the Black Hole](Documentation~/media/starship_window.png) | ![Low-angle grazing view across the warped relativistic accretion disk](Documentation~/media/accretion_grazing.png) |
 
-| Ellis Wormhole & Black Hole (Showcase) | Relativistic SpaceShuttle at 0.78c (Showcase) |
+| Ellis Wormhole Portal (Showcase) | Relativistic SpaceShuttle at 0.72c (Showcase) |
 | :---: | :---: |
-| ![Ellis Wormhole portal refracting Universe B next to the Black Hole](Documentation~/media/wormhole_showcase.png) | ![SpaceShuttle at 0.78c showing Terrell-Penrose rotation and Doppler redshift in front of the Black Hole](Documentation~/media/relativistic_shuttle.png) |
+| ![Ellis Wormhole portal refracting Universe B against the cosmic nebula](Documentation~/media/wormhole_showcase.png) | ![SpaceShuttle approaching at 0.72c with relativistic blueshift in front of the Black Hole](Documentation~/media/relativistic_shuttle.png) |
 
 ---
 
